@@ -99,3 +99,9 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 64 * 1024  # JSON/forms. Artifacts are streamed se
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 20
 MAX_ARTIFACT_BYTES = 20 * 1024 * 1024
 LEASE_MINUTES = 30
+
+LOG_OPERATION_DAYS = int(os.getenv("AGENTDESK_LOG_OPERATION_DAYS", "14"))
+LOG_AUDIT_DAYS = int(os.getenv("AGENTDESK_LOG_AUDIT_DAYS", "30"))
+LOG_BUDGET_BYTES = int(os.getenv("AGENTDESK_LOG_BUDGET_BYTES", "0"))
+if min(LOG_OPERATION_DAYS, LOG_AUDIT_DAYS) < 1 or (LOG_BUDGET_BYTES != 0 and LOG_BUDGET_BYTES < 2048):
+    raise ImproperlyConfigured("Invalid log retention or budget")

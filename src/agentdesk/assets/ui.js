@@ -150,6 +150,7 @@ function drawMembers() {
 async function refresh() {
   app = await api("state/");
   drawNav();
+  if (pageSection==="logs") return;
   if (pageSection==="agents") return drawAgents();
   if (pageSection==="members") {membersData=(await api("members/")).members;return drawMembers();}
   taskData = await api("tasks/"+(active?"?project="+encodeURIComponent(active):""));
@@ -304,7 +305,7 @@ document.addEventListener("click",async ev=>{
   } catch (err) {notify(err.message);}
 });
 $("add-project-side").addEventListener("click",projectForm);
-$("reload").addEventListener("click",()=>refresh().then(()=>notify(gettext("Data refreshed."))).catch(err=>notify(err.message)));
+$("reload").addEventListener("click",()=>pageSection==="logs" ? location.reload() : refresh().then(()=>notify(gettext("Data refreshed."))).catch(err=>notify(err.message)));
 $("nav-toggle").addEventListener("click",ev=>{
   const open=$("rail").classList.toggle("open");
   ev.currentTarget.setAttribute("aria-expanded",String(open));

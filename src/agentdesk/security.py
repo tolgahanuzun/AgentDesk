@@ -18,6 +18,9 @@ class ResponsePolicy:
 
     def __call__(self, request):
         response = self.get_response(request)
+        if response.status_code >= 500:
+            from .journal import record
+            record("server_error")
         response.headers["Content-Security-Policy"] = (
             "default-src 'none'; script-src 'self'; style-src 'self'; "
             "img-src 'self' data:; connect-src 'self'; font-src 'self'; "
