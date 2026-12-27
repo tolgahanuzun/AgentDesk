@@ -1,0 +1,41 @@
+{% load i18n %}
+<section class="hero"><div><div class="eyebrow">AGENTDESK · UTC</div>
+<h1>{% translate 'System logs' %}</h1></div>
+<form method="post">{% csrf_token %}
+<button class="button" name="mode" value="dry">{% translate 'Preview' %}</button>
+<button class="button primary" name="mode" value="clean">{% translate 'Clean up old logs' %}</button></form></section>
+{% if preview %}<p role="status">{% translate 'Files to delete' %} {{ stats.removed }} · {{ stats.bytes|filesizeformat }}. {% translate 'No changes made.' %}</p>{% endif %}
+{% if stats.critical %}<p role="alert">{% translate 'Critical disk space. All log writes are paused, including audit events. Free disk space to resume logging.' %}</p>
+{% elif stats.low %}<p role="alert">{% translate 'Low disk space. Log cleanup alone may be insufficient. Check available storage.' %}</p>{% endif %}
+<div class="log-grid log-box">
+<div>{% translate 'Storage used' %}<strong>{{ stats.used|filesizeformat }}</strong></div>
+<div>{% translate 'Log budget' %}<strong>{{ stats.budget|filesizeformat }}</strong></div>
+<div>{% translate 'Free disk space' %}<strong>{{ stats.free|filesizeformat }}</strong></div>
+<div>{% translate 'Last cleanup (UTC)' %}<strong>{{ last|slice:":19"|default:"—" }}</strong></div>
+</div>
+<form class="log-grid log-box">
+<label>{% translate 'Date (UTC)' %}<input type="date" name="date" value="{{ filters.date }}"></label>
+<label>{% translate 'Level' %}<select name="level"><option value="">{% translate 'All' %}</option>
+<option {% if filters.level == 'INFO' %}selected{% endif %}>INFO</option>
+<option {% if filters.level == 'WARN' %}selected{% endif %}>WARN</option>
+<option {% if filters.level == 'ERROR' %}selected{% endif %}>ERROR</option></select></label>
+<label>{% translate 'Source' %}<select name="source"><option value="">{% translate 'All' %}</option>
+<option {% if filters.source == 'audit' %}selected{% endif %}>audit</option>
+<option {% if filters.source == 'operation' %}selected{% endif %}>operation</option></select></label>
+<label>{% translate 'Action' %}<select name="action"><option value="">{% translate 'All' %}</option>
+{% for action in actions %}<option {% if filters.action == action %}selected{% endif %}>{{ action }}</option>{% endfor %}</select></label>
+<label>{% translate 'User ID' %}<input name="user" maxlength="20" value="{{ filters.user }}"></label>
+<label>{% translate 'Agent' %}<input name="agent" maxlength="48" value="{{ filters.agent }}"></label>
+<label>{% translate 'Project' %}<input name="project" maxlength="48" value="{{ filters.project }}"></label>
+<div><button class="button primary">{% translate 'Filter' %}</button> <a href="/logs/">{% translate 'Reset' %}</a></div></form>
+<div class="log-box log-list"><table><thead><tr><th>{% translate 'Time (UTC)' %}</th><th>{% translate 'Level' %}</th><th>{% translate 'Source' %}</th><th>{% translate 'Action and details' %}</th><th>{% translate 'User / Agent' %}</th><th>{% translate 'Project' %}</th></tr></thead>
+<tbody>{% for row in rows %}<tr>
+<td>{{ row.time|slice:":10" }} {{ row.time|slice:"11:19" }}</td><td><b class="log-{{ row.level }}">{{ row.level }}</b></td>
+<td>{{ row.source }}</td><td><details><summary>{{ row.action }}</summary>
+<div>{{ row.time }}<br>{% translate 'Task' %} #{{ row.task|default:"—" }}<br>{% translate 'User' %} #{{ row.user|default:"—" }}<br>{% translate 'Agent' %} {{ row.agent|default:"—" }}<br>{% translate 'Project' %} {{ row.project|default:"—" }}
+{% if row.attempts %}<br>{% translate 'Failed attempts this minute' %} · {{ row.attempts }}{% endif %}
+{% if row.removed != None %}<br>{% translate 'Files deleted' %} {{ row.removed }} · {{ row.bytes|filesizeformat }}{% endif %}</div></details></td>
+<td data-label="{% translate 'Account' %}">{% if row.user %}#{{ row.user }} {% endif %}{{ row.agent|default:"—" }}</td><td data-label="{% translate 'Project' %}">{{ row.project|default:"—" }}</td>
+</tr>{% empty %}<tr><td colspan="6">{% translate 'No records found.' %}</td></tr>{% endfor %}</tbody></table></div>
+<nav aria-label="{% translate 'Pages' %}">{% if number > 1 %}<a class="button" href="{% querystring page=number|add:'-1' %}">← {% translate 'Previous' %}</a>{% endif %}
+ {% translate 'Page' %} {{ number }} {% if more %}<a class="button" href="{% querystring page=number|add:'1' %}">{% translate 'Next' %} →</a>{% endif %}</nav>

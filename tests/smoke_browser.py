@@ -175,6 +175,26 @@ with sync_playwright() as p:
     pg.get_by_role("columnheader",name="Task",exact=True).wait_for()
     pg.get_by_role("searchbox",name="Search tasks").fill("Playgama")
     qa("list switch and local search work",pg.get_by_role("row").count()==2)
+    pg.goto(ROOT+"/logs/")
+    qa("English system logs", pg.locator("h1").inner_text()=="System logs")
+    switch_language("tr")
+    qa("Turkish system logs", pg.locator("h1").inner_text()=="Sistem Logları" and pg.get_by_text("Filtrele",exact=True).is_visible())
+    switch_language("en")
+    critical = pg.get_by_text("All log writes are paused", exact=False).is_visible()
+    if critical:
+        qa("critical disk warning and no new logs on disposable server", pg.locator("summary").count()==0)
+    else:
+        pg.locator("summary", has_text="upload").first.click()
+        qa("log details visible", pg.locator("details[open] div").is_visible())
+    for width in (320, 390, 1440):
+        pg.set_viewport_size({"width": width, "height": 900})
+        qa(f"log layout at {width}", pg.evaluate("document.documentElement.scrollWidth===innerWidth"))
+    pg.locator('select[name="action"]').select_option("claim")
+    pg.get_by_text("Filter", exact=True).click()
+    if critical:
+        qa("no claims logged on critical disk", pg.locator("summary").count()==0)
+    else:
+        qa("filtered CLI/MCP claims", pg.locator("summary").all_text_contents()==["claim"]*4)
     qa("no browser runtime errors",not messages)
     b.close()
 (OUT/"browser-results.json").write_text(json.dumps({"checks":checks,"count":len(checks)},ensure_ascii=False,indent=2)+"\n",encoding="utf8")

@@ -255,3 +255,111 @@ msgstr "İstek çok büyük."
 
 msgid "Skip to content"
 msgstr "İçeriğe geç"
+
+msgid "System logs"
+msgstr "Sistem Logları"
+
+msgid "Preview"
+msgstr "Önizle"
+
+msgid "Clean up old logs"
+msgstr "Eski kayıtları temizle"
+
+msgid "Files to delete"
+msgstr "Silinecek dosya sayısı"
+
+msgid "No changes made."
+msgstr "Değişiklik yapılmadı."
+
+msgid "Critical disk space. All log writes are paused, including audit events. Free disk space to resume logging."
+msgstr "Disk alanı kritik düzeyde. Audit dahil tüm log yazımları durdu. Kaydın devam etmesi için diskte yer açın."
+
+msgid "Low disk space. Log cleanup alone may be insufficient. Check available storage."
+msgstr "Disk alanı düşük. Log temizliği yeterli olmayabilir. Boş alanı kontrol edin."
+
+msgid "Failed attempts this minute"
+msgstr "Bu dakikadaki başarısız deneme sayısı"
+
+msgid "Storage used"
+msgstr "Kullanılan"
+
+msgid "Log budget"
+msgstr "Log bütçesi"
+
+msgid "Free disk space"
+msgstr "Boş disk"
+
+msgid "Last cleanup (UTC)"
+msgstr "Son temizleme (UTC)"
+
+msgid "Date (UTC)"
+msgstr "Tarih (UTC)"
+
+msgid "Level"
+msgstr "Seviye"
+
+msgid "All"
+msgstr "Tümü"
+
+msgid "Source"
+msgstr "Kaynak"
+
+msgid "Action and details"
+msgstr "İşlem ve detay"
+
+msgid "Action"
+msgstr "İşlem"
+
+msgid "User ID"
+msgstr "Kullanıcı ID"
+
+msgid "User / Agent"
+msgstr "Kullanıcı / Ajan"
+
+msgid "Agent"
+msgstr "Ajan"
+
+msgid "Project"
+msgstr "Proje"
+
+msgid "Filter"
+msgstr "Filtrele"
+
+msgid "Reset"
+msgstr "Sıfırla"
+
+msgid "Time (UTC)"
+msgstr "Zaman (UTC)"
+
+msgid "Task"
+msgstr "Görev"
+
+msgid "User"
+msgstr "Kullanıcı"
+
+msgid "No records found."
+msgstr "Kayıt bulunamadı."
+
+msgid "Pages"
+msgstr "Sayfalar"
+
+msgid "Previous"
+msgstr "Önceki"
+
+msgid "Page"
+msgstr "Sayfa"
+
+msgid "Next"
+msgstr "Sonraki"
+
+msgid "Files deleted"
+msgstr "Silinen dosya sayısı"
+
+msgid "Account"
+msgstr "Hesap"
+
+msgid "Log storage unavailable"
+msgstr "Log deposuna erişilemiyor"
+
+msgid "Invalid request."
+msgstr "Geçersiz istek."

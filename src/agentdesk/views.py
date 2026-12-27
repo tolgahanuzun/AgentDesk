@@ -1,3 +1,4 @@
+from .journal import record
 import json
 import re
 import secrets
@@ -57,11 +58,15 @@ def sign_in(request):
     password = request.POST.get("password", "")
     if (not sign_limit("ip", request.META.get("REMOTE_ADDR", "")[:128], 40)
             or not sign_limit("username", username.lower()[:80], 8)):
+        record("login_failed")
         return render(request, "agentdesk/login.html", {"error": _("Too many attempts. Try again in a few minutes.")}, status=429)
     user = authenticate(request, username=username, password=password) if USERNAME.fullmatch(username) and len(password) <= 1024 else None
     if user is None:
+        record("login_failed")
         return render(request, "agentdesk/login.html", {"error": _("Invalid username or password.")}, status=401)
+    # Session creation must succeed before recording a login.
     login(request, user)
+    record("login", user=user.pk)
     return redirect("/")
 
 
@@ -342,7 +347,8 @@ def save_agent(request, account=None):
         a.projects.set(allowed_projects)
         if not enabled:
             # Explicit disabling invalidates all keys, including upon re-enable.
-            a.tokens.filter(revoked__isnull=True).update(revoked=timezone.now())
+            if a.tokens.filter(revoked__isnull=True).update(revoked=timezone.now()):
+                transaction.on_commit(lambda: record("token_revoke", user=request.user.pk, agent=a.pk))
     return JsonResponse(out_agent(a, True))
 
 
@@ -356,6 +362,7 @@ def token_action(request, account, token_id=None):
     if token_id is not None:
         if not a.tokens.filter(pk=token_id, revoked__isnull=True).update(revoked=timezone.now()):
             return error(_("Key not found or already revoked."), 404)
+        record("token_revoke", user=request.user.pk, agent=a.pk)
         return JsonResponse({"ok": True})
     if not a.enabled or not a.owner.is_active:
         return error(_("Cannot issue a key for a disabled agent."), 409)
@@ -368,6 +375,7 @@ def token_action(request, account, token_id=None):
         raise InputError(_("Key validity must be between 1 and 365 days."))
     token = "ad_" + secrets.token_urlsafe(32)
     t = a.tokens.create(digest=digest(token), label=label, expires=timezone.now() + timedelta(days=days))
+    record("token_create", user=request.user.pk, agent=a.pk)
     return JsonResponse({"token": token, "key": out_token(t)}, status=201)
 
 
@@ -451,6 +459,8 @@ def review(request, pk):
                                    review_note=note or t.review_note, modified=now)
     if not updated:
         return error(_("The task state changed or the lease is still valid."), 409)
+    if t.state == Task.State.RUNNING:
+        record("lease_expired", user=request.user.pk, project=t.project_id, task=pk)
     t.refresh_from_db()
     return JsonResponse(out_task(t, detail=True))
 
@@ -511,6 +521,7 @@ def claim(request, a):
                                               attempt=F("attempt") + 1, modified=now)
         if n:
             t.refresh_from_db()
+            record("claim", agent=a.pk, project=t.project_id, task=t.pk)
             return JsonResponse(out_task(t, detail=True, claim=True) | {"repository": t.project.repo, "profile": out_agent(a)})
     return error(_("No eligible queued task found."), 409)
 
@@ -529,7 +540,11 @@ def active_claim(a, pk, raw):
 @json_api
 def work_action(request, a, pk, action):
     d = payload(request)
-    query = active_claim(a, pk, d.get("lease"))
+    try:
+        query = active_claim(a, pk, d.get("lease"))
+    except InputError:
+        record("lease_denied", agent=a.pk, task=pk)
+        raise
     now = timezone.now()
     if action == "heartbeat":
         fields = {"lease_until": now + timedelta(minutes=settings.LEASE_MINUTES)}
@@ -539,8 +554,11 @@ def work_action(request, a, pk, action):
                   "lease": None, "lease_until": None, "report": report, "evidence": link(d, "evidence", 600),
                   "local_path": field(d, "local_path", 500)}
     if not query.update(modified=now, **fields):
+        record("lease_denied", agent=a.pk, task=pk)
         return error(_("The lease is invalid, expired or belongs to another agent."), 409)
     t = task_query(a).filter(pk=pk).first()
+    if action != "heartbeat":
+        record(action, agent=a.pk, project=t.project_id if t else None, task=pk)
     return JsonResponse(out_task(t, detail=True) if t else {"ok": True})
 
 
@@ -586,10 +604,11 @@ def upload(request, a, pk):
                 return error(_("The task lease has expired."), 409)
             if Artifact.objects.filter(task_id=pk).count() >= 20:
                 return error(_("Each task can have at most 20 attachments."), 409)
-            t = Task.objects.only("attempt").get(pk=pk)
+            t = Task.objects.only("attempt", "project_id").get(pk=pk)
             item = Artifact.objects.create(task_id=pk, agent=a, attempt=t.attempt, name=name, size=size)
             destination = settings.BLOB_DIR / str(item.pk)
             temp.replace(destination)
+        record("upload", agent=a.pk, project=t.project_id, task=pk)
         retained = True
     finally:
         if temp is not None:
@@ -610,3 +629,32 @@ def download(request, pk):
                             filename=item.name, content_type="application/octet-stream")
     except FileNotFoundError:
         return error(_("File not found."), 404)
+
+
+def logs(request):
+    from . import journal
+
+    if not (request.user.is_authenticated and request.user.is_active and request.user.is_superuser):
+        return error(_("Access denied."), 403)
+    filters = {k: request.GET.get(k, "")[:48] for k in
+               ("date", "level", "source", "user", "agent", "project", "action")}
+    number = request.GET.get("page", "")
+    number = max(1, int(number)) if re.fullmatch("[0-9]{1,7}", number) else 1
+    try:
+        if request.method == "POST":
+            if request.POST.get("mode") == "clean":
+                journal.maintain(user=request.user.pk)
+                return redirect("/logs/")
+            if request.POST.get("mode") != "dry":
+                return error(_("Invalid request."))
+        elif request.method not in ("GET", "HEAD"):
+            return HttpResponse(status=405)
+        stats = journal.maintain(dry=True)
+        rows, last = journal.page(filters, number)
+    except OSError:
+        return error(_("Log storage unavailable"), 503)
+    return render(request, "agentdesk/panel.html", {
+        "section": "logs", "stats": stats, "last": last, "rows": rows[:25],
+        "more": len(rows) > 25, "number": number, "filters": filters,
+        "actions": journal.ACTIONS, "preview": request.method == "POST",
+    })

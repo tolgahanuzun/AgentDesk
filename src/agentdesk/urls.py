@@ -3,6 +3,7 @@ from django.urls import path
 from . import views as v
 
 urlpatterns = [
+    path("logs/", v.logs),
     path("i18n/language/", set_language, name="set_language"),
     path("i18n/js/", JavaScriptCatalog.as_view(packages=["agentdesk"])),
     path("", v.panel),

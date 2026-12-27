@@ -8,6 +8,7 @@
 <div class="workspace"><aside class="rail" id="rail">
 <a class="brand" href="/"><img src="/assets/mark.svg" alt="">AgentDesk<span>0.1</span></a>
 <div class="rail-kicker">{% translate 'WORKSPACE' %}</div><nav id="global-nav" aria-label="{% translate 'Workspace' %}"></nav>
+{% if request.user.is_active and request.user.is_superuser %}<nav><a href="/logs/" {% if section == "logs" %}aria-current="page"{% endif %}><span aria-hidden="true">▤</span> <span class="nav-text">{% translate 'System logs' %}</span></a></nav>{% endif %}
 <div class="rail-kicker projects-kicker">{% translate 'PROJECTS' %} <button id="add-project-side" class="rail-add" type="button" aria-label="{% translate 'New project' %}" hidden>+</button></div>
 <nav id="project-nav" aria-label="{% translate 'Projects' %}"></nav>
 <div class="rail-end"><div class="server-note"><span class="little-dot"></span> {% translate 'Private workspace' %}</div>
@@ -19,7 +20,7 @@
 <div id="breadcrumbs" class="breadcrumbs">AgentDesk <span>/</span> {% translate 'Workspace' %}</div>
 {% include "agentdesk/language.html" %}
 <button id="reload" class="button ghost icon-button" type="button" title="{% translate 'Refresh' %}" aria-label="{% translate 'Refresh' %}">↻</button></header>
-<main id="main" class="main"><p class="loading">{% translate 'Loading workspace…' %}</p><noscript>{% translate 'Enable JavaScript to use the task board.' %}</noscript></main></div></div>
+<main id="main" class="main">{% if section == "logs" %}{% include "agentdesk/logs.html" %}{% else %}<p class="loading">{% translate 'Loading workspace…' %}</p><noscript>{% translate 'Enable JavaScript to use the task board.' %}</noscript>{% endif %}</main></div></div>
 <dialog id="modal" aria-labelledby="modal-title"><div class="modal-inner" id="modal-inner"></div></dialog>
 <div id="toast" class="toast" role="status" hidden></div>
 </body></html>
