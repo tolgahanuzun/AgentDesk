@@ -20,9 +20,9 @@ PASS browser no page overflow at narrow
 PASS list switch and local search work
 PASS English system logs
 PASS Turkish system logs
-PASS log details visible
+PASS critical disk warning and no new logs on disposable server
 PASS log layout at 320
 PASS log layout at 390
 PASS log layout at 1440
-PASS filtered CLI/MCP claims
+PASS no claims logged on critical disk
 PASS no browser runtime errors

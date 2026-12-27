@@ -16,7 +16,7 @@ from django.conf import settings
 AUDIT = ("login", "login_failed", "token_create", "token_revoke", "cleanup")
 ACTIONS = AUDIT + ("claim", "lease", "lease_denied", "lease_expired", "heartbeat",
                    "submit", "block", "upload", "server_error")
-NAME = re.compile(r"([aco])-(\d{19})\.jsonl", re.ASCII)
+NAME = re.compile(r"([acof])-(\d{19})\.jsonl", re.ASCII)
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 logger = logging.getLogger(__name__)
 
@@ -76,43 +76,98 @@ def identifier(value):
     return value if re.fullmatch(r"[\w.-]{0,48}", value, re.ASCII) and "ad_" not in value else "***"
 
 
+def disk_space(fd):
+    disk = os.fstatvfs(fd) if fd is not None else os.statvfs(settings.DATA_DIR)
+    return disk.f_blocks * disk.f_frsize, disk.f_bavail * disk.f_frsize
+
+
+def cleanup_plan(files, now, limits, kind, free, total):
+    """Plan complete segments in creation order, keeping the audit pool separate."""
+    budget = sum(limits.values())
+    days = {"a": settings.LOG_AUDIT_DAYS, "o": settings.LOG_OPERATION_DAYS}
+    pools = {"a": [], "o": []}
+    remove = {}
+    for name, size, modified in files:
+        group = "o" if name.startswith("o") else "a"
+        if modified <= now / 1e9 - days[group] * 86400:
+            remove[name] = size
+        else:
+            pools[group].append((name, size))
+
+    # Include room for the pending record, including a manual cleanup result.
+    usage = {key: sum(size for _, size in pool) + (512 if key == kind else 0)
+             for key, pool in pools.items()}
+    full = sum(usage.values()) + sum(remove.values()) >= budget or usage["o"] >= limits["o"]
+    if usage["a"] >= limits["a"]:
+        for name, size in pools["a"]:
+            if usage["a"] <= limits["a"] // 2:
+                break
+            remove[name] = size
+            usage["a"] -= size
+
+    # Under pressure reclaim the estimated deficit, then verify actual free
+    # space after unlinking. Never count audit reserve as emergency capacity.
+    deficit = max(0, (total + 4) // 5 - free - sum(remove.values()))
+    for index, (name, size) in enumerate(pools["o"]):
+        over_target = full and sum(usage.values()) > budget // 2
+        # Avoid repeatedly deleting the active segment while writes are allowed.
+        keep_latest = index == len(pools["o"]) - 1 and free * 10 >= total
+        if not over_target and (deficit <= 0 or keep_latest):
+            break
+        remove[name] = size
+        usage["o"] -= size
+        deficit -= size
+    return remove
+
+
+def increment_failures(fd, target, now):
+    """Update the last minute bucket under the directory's exclusive lock."""
+    handle = os.open(target, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    try:
+        info = os.fstat(handle)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise OSError("Unsafe log segment")
+        tail = os.pread(handle, 512, max(0, info.st_size - 512))
+        match = re.search(rb'"minute":(\d+),"attempts":"(\d{12})"}\n\Z', tail)
+        if not match or int(match[1]) != now // 60_000_000_000:
+            return False
+        value = min(int(match[2]) + 1, 999_999_999_999)
+        offset = info.st_size - len(tail) + match.start(2)
+        if os.pwrite(handle, f"{value:012}".encode(), offset) != 12:
+            raise OSError("Incomplete log counter update")
+        return True
+    finally:
+        os.close(handle)
+
+
 def maintain(action="cleanup", *, user=None, agent=None, project=None, task=None, dry=False):
     if action not in ACTIONS:
         raise ValueError("Unknown event")
     kind = "a" if action in AUDIT else "o"
-    # Keep cleanup results independently readable inside the audit quota.
-    prefix = "c" if action == "cleanup" else kind
+    prefix = {"cleanup": "c", "login_failed": "f"}.get(action, kind)
     with directory(not dry) as fd:
         now = time.time_ns()
-        disk = os.fstatvfs(fd) if fd is not None else os.statvfs(settings.DATA_DIR)
-        total = disk.f_blocks * disk.f_frsize
-        free = disk.f_bavail * disk.f_frsize
-        budget = settings.LOG_BUDGET_BYTES or min(total // 50, 1 << 30)
+        total, free = disk_space(fd)
+        budget = settings.LOG_BUDGET_BYTES or total // 4
         limits = {"a": budget // 4, "o": budget - budget // 4}
-        if free < total * .11:
-            limits["o"] = min(limits["o"], 1 << 20)
-        days = {"a": settings.LOG_AUDIT_DAYS, "o": settings.LOG_OPERATION_DAYS}
         files = inventory(fd)
         used = sum(size for _, size, _ in files)
-        remove = {}
-        for group in ("o", "a"):
-            segments = [(n, s, m) for n, s, m in files if n.startswith(("a", "c") if group == "a" else "o")]
-            remaining = sum(s for _, s, _ in segments)
-            # Reserve one maximum record for this append.
-            cap = limits[group] - (512 if kind == group else 0)
-            for name, size, modified in segments:
-                if (modified <= now / 1e9 - days[group] * 86400 or remaining > cap):
-                    remove[name] = size
-                    remaining -= size
+        remove = cleanup_plan(files, now, limits, kind, free, total)
+        if not dry:
+            for name in remove:
+                os.unlink(name, dir_fd=fd)
+            if remove or action == "cleanup":
+                total, free = disk_space(fd)
         result = dict(used=used, budget=budget, free=free, removed=len(remove),
-                      bytes=sum(remove.values()), low=free < total * .11)
-        if dry:
+                      bytes=sum(remove.values()), low=free * 5 < total,
+                      critical=free * 10 < total or total <= 0)
+        if dry or result["critical"]:
             return result
         if limits[kind] < 512:
             raise OSError("Insufficient log budget")
-        for name in remove:
-            os.unlink(name, dir_fd=fd)
-        if kind == "o" and free < total * .01:
+        latest = next((name for name, _, _ in reversed(files)
+                       if name.startswith(prefix) and name not in remove), None)
+        if prefix == "f" and latest and not remove and increment_failures(fd, latest, now):
             return result
         level = ("ERROR" if action == "server_error" else
                  "WARN" if action in ("login_failed", "lease_denied", "lease_expired", "block") else "INFO")
@@ -122,6 +177,8 @@ def maintain(action="cleanup", *, user=None, agent=None, project=None, task=None
                    task=task if type(task) is int and 0 < task < 2**63 else None)
         if action == "cleanup" or remove:
             row.update(removed=result["removed"], bytes=result["bytes"])
+        if prefix == "f":
+            row.update(minute=now // 60_000_000_000, attempts="000000000001")
         data = (json.dumps(row, separators=(",", ":")) + "\n").encode()
         if len(data) > 512:
             raise OSError("Record too long")
@@ -168,6 +225,8 @@ def rows(group, filters):
                     continue
                 if all(not v or (row["time"][:10] == v if k == "date" else row.get(k) == v)
                        for k, v in filters.items()):
+                    if row.get("action") == "login_failed" and re.fullmatch(r"[0-9]{12}", str(row.get("attempts"))):
+                        row["attempts"] = int(row["attempts"])
                     yield row
 
 
@@ -177,8 +236,9 @@ def page(filters, number):
     audit = [f for f in files if f[0][0] == "a"]
     ops = [f for f in files if f[0][0] == "o"]
     cleanups = [f for f in files if f[0][0] == "c"]
+    failures = [f for f in files if f[0][0] == "f"]
     last = next(rows(cleanups, {}), {})
-    groups = {"audit": [audit, cleanups], "operation": [ops]}.get(
-        filters.get("source"), [audit, cleanups, ops])
+    groups = {"audit": [audit, cleanups, failures], "operation": [ops]}.get(
+        filters.get("source"), [audit, cleanups, failures, ops])
     merged = heapq.merge(*(rows(g, filters) for g in groups), key=lambda r: r["time"], reverse=True)
     return list(islice(merged, (number-1)*25, number*25+1)), last.get("time")

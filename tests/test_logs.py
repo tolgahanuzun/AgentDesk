@@ -1,9 +1,10 @@
 import io
+import json
+from concurrent.futures import ThreadPoolExecutor
 import os
 import tempfile
 import time
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.management import call_command
@@ -26,6 +27,7 @@ class LogTests(Fixture, TestCase):
         self.blobs = self.root / "artifacts"
         self.blobs.mkdir()
         self.enterContext(self.settings(DATA_DIR=self.root, BLOB_DIR=self.blobs))
+        self.space = self.enterContext(patch.object(journal, "disk_space", return_value=(100000000, 50000000)))
         self.admin_client = Client()
         self.admin_client.force_login(self.admin)
 
@@ -85,15 +87,14 @@ class LogTests(Fixture, TestCase):
         audit = segment("a", 2, 15)
         old = [segment("a", 1, 31), segment("o", 1, 15)]
         ops = [segment("o", n, 1) for n in range(2, 22)]
-        disk = SimpleNamespace(f_blocks=100000000, f_frsize=1, f_bavail=50000000)
-        with self.settings(LOG_BUDGET_BYTES=8000000), patch.object(os,"fstatvfs",return_value=disk):
+        with self.settings(LOG_BUDGET_BYTES=8000000):
             call_command("cleanup_logs", "--dry-run", stdout=io.StringIO())
             self.assertTrue(all(p.exists() for p in old+ops))
             journal.maintain()
             self.assertTrue(all(not p.exists() for p in old))
-            self.assertEqual(sum(p.exists() for p in ops), 6)
-            self.assertLessEqual(sum(p.stat().st_size for p in self.logs.iterdir()), 8000000)
-            disk.f_bavail = 9000000
+            self.assertEqual([p for p in ops if p.exists()], ops[-2:])
+            self.assertLessEqual(sum(p.stat().st_size for p in self.logs.iterdir()), 4000000)
+            self.space.return_value = (100000000, 15000000)
             journal.maintain()
             self.assertEqual([p for p in ops if p.exists()], ops[-1:])
             self.assertTrue(audit.exists())
@@ -126,3 +127,69 @@ class LogTests(Fixture, TestCase):
         with next(self.logs.glob("o-*")).open("a") as f:
             f.write('{"time":"2025-01-01","action":"<script>alert(1)</script>"}\n')
         self.assertContains(self.admin_client.get("/logs/?date=2025-01-01"), "&lt;script&gt;")
+
+    def test_default_budget_and_automatic_batch(self):
+        self.assertEqual(journal.maintain(dry=True)["budget"], 25000000)
+        self.logs.mkdir()
+        with self.settings(LOG_BUDGET_BYTES=100000):
+            for i in range(10):
+                prefix = "a" if i < 2 else "o"
+                (self.logs / f"{prefix}-{i:019}.jsonl").write_bytes(b"x" * 10000)
+            result = journal.maintain("heartbeat", task=42)
+            self.assertEqual(result["removed"], 6)
+            self.assertTrue((self.logs / f"o-{9:019}.jsonl").exists())
+            self.assertEqual(len(list(self.logs.glob("a-*"))), 2)
+            self.assertLessEqual(journal.maintain(dry=True)["used"], 50000)
+            self.assertEqual(journal.maintain("heartbeat")["removed"], 0)
+
+    def test_critical_stops_every_write_and_rechecks_after_cleanup(self):
+        journal.maintain("login")
+        journal.maintain("submit")
+        audit = next(self.logs.glob("a-*"))
+        original = audit.read_bytes()
+        self.space.return_value = (1000000, 90000)
+        for action in ("login_failed", "login", "upload", "cleanup", "server_error"):
+            self.assertTrue(journal.maintain(action)["critical"])
+        self.assertEqual(list(self.logs.iterdir()), [audit])
+        self.assertEqual(audit.read_bytes(), original)
+        self.assertContains(self.admin_client.get("/logs/"), "All log writes are paused")
+        (self.logs / f"o-{1:019}.jsonl").write_bytes(b"x"*200000)
+        self.space.side_effect = [(1000000, 90000), (1000000, 210000)]
+        result = journal.maintain()
+        self.assertEqual(result["free"], 210000)
+        self.assertFalse(result["low"])
+        self.assertTrue(list(self.logs.glob("c-*")))
+
+    def test_pressure_below_threshold_and_dry_run(self):
+        self.logs.mkdir()
+        for n in range(5):
+            (self.logs / f"o-{n:019}.jsonl").write_bytes(b"x"*10000)
+        self.space.return_value = (1000000, 200000)
+        self.assertEqual(journal.maintain(dry=True)["removed"], 0)
+        self.space.return_value = (1000000, 180000)
+        self.assertEqual(journal.maintain(dry=True)["removed"], 2)
+        self.assertEqual(len(list(self.logs.iterdir())), 5)
+        self.space.side_effect = [(1000000, 180000), (1000000, 95000)]
+        result = journal.maintain("token_create")
+        self.assertTrue(result["critical"])
+        self.assertEqual(len(list(self.logs.iterdir())), 3)
+        self.assertFalse(list(self.logs.glob("a-*")))
+
+    def test_auth_flood_across_workers(self):
+        now = time.time_ns()
+        with patch.object(journal.time, "time_ns", return_value=now):
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(journal.maintain, ["login_failed"] * 200))
+        with patch.object(journal.time, "time_ns", return_value=now+60_000_000_000):
+            journal.maintain("login_failed")
+        rows, _ = journal.page({"source":"audit"}, 1)
+        self.assertEqual([row["attempts"] for row in rows], [1, 200])
+
+    def test_concurrent_writes_and_cleanup(self):
+        with self.settings(LOG_BUDGET_BYTES=16384), ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(journal.maintain, ["cleanup", "heartbeat", "claim"] * 80))
+            self.assertTrue(any(r["removed"] for r in results))
+            self.assertLessEqual(journal.maintain(dry=True)["used"], 16384)
+            for path in self.logs.iterdir():
+                for line in path.read_bytes().splitlines():
+                    self.assertIn(json.loads(line)["action"], journal.ACTIONS)

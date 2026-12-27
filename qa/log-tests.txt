@@ -1,6 +1,6 @@
-Creating test database for alias 'default' ('/var/folders/1p/l3p2mbbs057g1xphkqf6bfb80000gn/T/tmp.ix46jPl78l/test.sqlite3')...
-Destroying old test database for alias 'default' ('/var/folders/1p/l3p2mbbs057g1xphkqf6bfb80000gn/T/tmp.ix46jPl78l/test.sqlite3')...
-Found 27 test(s).
+Creating test database for alias 'default' ('/var/folders/1p/l3p2mbbs057g1xphkqf6bfb80000gn/T/tmp.EYk40GQQcA/test.sqlite3')...
+Destroying old test database for alias 'default' ('/var/folders/1p/l3p2mbbs057g1xphkqf6bfb80000gn/T/tmp.EYk40GQQcA/test.sqlite3')...
+Found 32 test(s).
 Operations to perform:
   Apply all migrations: agentdesk, auth, contenttypes, sessions
 Running migrations:
@@ -37,7 +37,12 @@ test_scope_guards_for_each_object (tests.test_hub.HubTests.test_scope_guards_for
 test_session_and_token_are_not_interchangeable (tests.test_hub.HubTests.test_session_and_token_are_not_interchangeable) ... ok
 test_workflow_lease_wrong_agent_and_human_review (tests.test_hub.HubTests.test_workflow_lease_wrong_agent_and_human_review) ... ok
 test_access_and_csrf (tests.test_logs.LogTests.test_access_and_csrf) ... ok
+test_auth_flood_across_workers (tests.test_logs.LogTests.test_auth_flood_across_workers) ... ok
+test_concurrent_writes_and_cleanup (tests.test_logs.LogTests.test_concurrent_writes_and_cleanup) ... ok
+test_critical_stops_every_write_and_rechecks_after_cleanup (tests.test_logs.LogTests.test_critical_stops_every_write_and_rechecks_after_cleanup) ... ok
+test_default_budget_and_automatic_batch (tests.test_logs.LogTests.test_default_budget_and_automatic_batch) ... ok
 test_filter_paging_escape_and_error (tests.test_logs.LogTests.test_filter_paging_escape_and_error) ... ok
+test_pressure_below_threshold_and_dry_run (tests.test_logs.LogTests.test_pressure_below_threshold_and_dry_run) ... ok
 test_quota_retention_and_pressure (tests.test_logs.LogTests.test_quota_retention_and_pressure) ... ok
 test_sensitive_material_never_serialized (tests.test_logs.LogTests.test_sensitive_material_never_serialized) ... ok
 test_symlinks_fail_closed (tests.test_logs.LogTests.test_symlinks_fail_closed) ... ok
@@ -48,9 +53,9 @@ test_incomplete_profile_does_not_fall_back_to_global_url (tests.test_client.Prof
 test_profile_url_takes_precedence_over_global_url (tests.test_client.ProfileTests.test_profile_url_takes_precedence_over_global_url) ... ok
 
 ----------------------------------------------------------------------
-Ran 27 tests in 0.935s
+Ran 32 tests in 0.661s
 
 OK
-Destroying test database for alias 'default' ('/var/folders/1p/l3p2mbbs057g1xphkqf6bfb80000gn/T/tmp.ix46jPl78l/test.sqlite3')...
+Destroying test database for alias 'default' ('/var/folders/1p/l3p2mbbs057g1xphkqf6bfb80000gn/T/tmp.EYk40GQQcA/test.sqlite3')...
  OK
 System check identified no issues (0 silenced).

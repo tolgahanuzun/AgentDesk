@@ -271,8 +271,14 @@ msgstr "Silinecek dosya sayısı"
 msgid "No changes made."
 msgstr "Değişiklik yapılmadı."
 
-msgid "Low disk space. Operational logging is limited."
-msgstr "Disk alanı düşük. Operasyon kayıtları sınırlandırıldı."
+msgid "Critical disk space. All log writes are paused, including audit events. Free disk space to resume logging."
+msgstr "Disk alanı kritik düzeyde. Audit dahil tüm log yazımları durdu. Kaydın devam etmesi için diskte yer açın."
+
+msgid "Low disk space. Log cleanup alone may be insufficient. Check available storage."
+msgstr "Disk alanı düşük. Log temizliği yeterli olmayabilir. Boş alanı kontrol edin."
+
+msgid "Failed attempts this minute"
+msgstr "Bu dakikadaki başarısız deneme sayısı"
 
 msgid "Storage used"
 msgstr "Kullanılan"
