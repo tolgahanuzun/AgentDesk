@@ -193,3 +193,15 @@ class LogTests(Fixture, TestCase):
             for path in self.logs.iterdir():
                 for line in path.read_bytes().splitlines():
                     self.assertIn(json.loads(line)["action"], journal.ACTIONS)
+
+    def test_claim_and_heartbeat_log_only_claim_and_denials(self):
+        lease = call(self.client, "agent/claim/", {"id": self.task.pk}, self.token).json()["lease"]
+        path = f"agent/tasks/{self.task.pk}/heartbeat/"
+        for _ in range(3):
+            self.assertEqual(call(self.client, path, {"lease": lease}, self.token).status_code, 200)
+        rows, _ = journal.page({}, 1)
+        self.assertEqual([row["action"] for row in rows], ["claim"])
+        self.assertEqual(call(self.client, path, {"lease": lease}, self.other_token).status_code, 409)
+        self.assertEqual(call(self.client, path, {"lease": "invalid"}, self.token).status_code, 400)
+        rows, _ = journal.page({}, 1)
+        self.assertEqual([row["action"] for row in rows], ["lease_denied", "lease_denied", "claim"])

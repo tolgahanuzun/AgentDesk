@@ -521,8 +521,7 @@ def claim(request, a):
                                               attempt=F("attempt") + 1, modified=now)
         if n:
             t.refresh_from_db()
-            for event in ("claim", "lease"):
-                record(event, agent=a.pk, project=t.project_id, task=t.pk)
+            record("claim", agent=a.pk, project=t.project_id, task=t.pk)
             return JsonResponse(out_task(t, detail=True, claim=True) | {"repository": t.project.repo, "profile": out_agent(a)})
     return error(_("No eligible queued task found."), 409)
 
@@ -541,7 +540,11 @@ def active_claim(a, pk, raw):
 @json_api
 def work_action(request, a, pk, action):
     d = payload(request)
-    query = active_claim(a, pk, d.get("lease"))
+    try:
+        query = active_claim(a, pk, d.get("lease"))
+    except InputError:
+        record("lease_denied", agent=a.pk, task=pk)
+        raise
     now = timezone.now()
     if action == "heartbeat":
         fields = {"lease_until": now + timedelta(minutes=settings.LEASE_MINUTES)}
@@ -554,7 +557,8 @@ def work_action(request, a, pk, action):
         record("lease_denied", agent=a.pk, task=pk)
         return error(_("The lease is invalid, expired or belongs to another agent."), 409)
     t = task_query(a).filter(pk=pk).first()
-    record(action, agent=a.pk, project=t.project_id if t else None, task=pk)
+    if action != "heartbeat":
+        record(action, agent=a.pk, project=t.project_id if t else None, task=pk)
     return JsonResponse(out_task(t, detail=True) if t else {"ok": True})
 
 
