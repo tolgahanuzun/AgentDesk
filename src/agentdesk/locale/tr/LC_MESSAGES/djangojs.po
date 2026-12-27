@@ -1,0 +1,404 @@
+msgid ""
+msgstr ""
+"Language: tr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Agent"
+msgstr "Ajan"
+
+msgid "Agent keys"
+msgstr "Ajan anahtarları"
+
+msgid "Agent ID"
+msgstr "Ajan kimliği"
+
+msgid "File on the agent machine:"
+msgstr "Ajan makinesindeki dosya:"
+
+msgid "Agent profile saved."
+msgstr "Ajan profili kaydedildi."
+
+msgid "Agent report"
+msgstr "Ajan raporu"
+
+msgid "Agent token"
+msgstr "Ajan token’ı"
+
+msgid "Agents"
+msgstr "Ajanlar"
+
+msgid "Back to agents"
+msgstr "Ajanlara dön"
+
+msgid "Edit agent"
+msgstr "Ajanı düzenle"
+
+msgid "Key label"
+msgstr "Anahtar etiketi"
+
+msgid "Create key"
+msgstr "Anahtar oluştur"
+
+msgid "Key created"
+msgstr "Anahtar oluşturuldu"
+
+msgid "The key is shown only once. Store it in an environment variable and keep it out of the repository."
+msgstr "Anahtar yalnız oluşturulurken görünür. Shell’de ortam değişkeni olarak kullan; repoya ekleme."
+
+msgid "Keys"
+msgstr "Anahtarlar"
+
+msgid "Try another search or project."
+msgstr "Aramayı veya proje seçimini değiştir."
+
+msgid "Tool"
+msgstr "Araç"
+
+msgid "No projects available."
+msgstr "Atanabilecek proje yok."
+
+msgid "Unassigned"
+msgstr "Atanmamış"
+
+msgid "Description"
+msgstr "Açıklama"
+
+msgid "Waiting on dependencies"
+msgstr "Bağımlı"
+
+msgid "Prerequisite task IDs"
+msgstr "Bağımlı görev numaraları"
+
+msgid "Dependencies:"
+msgstr "Bağımlılıklar:"
+
+msgid "Title"
+msgstr "Başlık"
+
+msgid "Queued"
+msgstr "Bekliyor"
+
+msgid "Users can own multiple agents. Project members can access only their assigned projects."
+msgstr "Bir kullanıcının birden fazla ajanı olabilir. Proje üyeliği olmadan proje verisine erişemez."
+
+msgid "Branch / workspace"
+msgstr "Branch / çalışma alanı"
+
+msgid "This key will stop working immediately. Continue?"
+msgstr "Bu anahtar hemen geçersiz olacak. Devam edilsin mi?"
+
+msgid "Grant project access separately for this user."
+msgstr "Bu insan hesabına proje erişimini ayrı olarak ver."
+
+msgid "Create a profile such as Codex Luna Low, select a project and issue a key for that profile."
+msgstr "Codex Luna Low gibi bir profil oluştur, proje seç, ardından bu profile özel bir anahtar çıkar."
+
+msgid "Attempt"
+msgstr "Deneme"
+
+msgid "Disabled"
+msgstr "Devre dışı"
+
+msgid "Disabling this agent revokes its existing keys."
+msgstr "Devre dışı bırakmak mevcut anahtarları iptal eder."
+
+msgid "Status"
+msgstr "Durum"
+
+msgid "Request changes"
+msgstr "Düzeltme iste"
+
+msgid "Edit"
+msgstr "Düzenle"
+
+msgid "Low"
+msgstr "Düşük"
+
+msgid "ACCESS · AGENT PROFILES"
+msgstr "ERİŞİM · AJAN PROFİLLERİ"
+
+msgid "ACCESS · HUMAN ACCOUNTS"
+msgstr "ERİŞİM · İNSAN HESAPLARI"
+
+msgid "Effort"
+msgstr "Efor"
+
+msgid "Attachments"
+msgstr "Ekler"
+
+msgid "Blocked"
+msgstr "Engellendi"
+
+msgid "Removing access also removes project access for this user’s agents."
+msgstr "Erişim kaldırıldığında bu kullanıcının ajanları da projeye erişemez."
+
+msgid "Grant access"
+msgstr "Erişim ver"
+
+msgid "Remove access"
+msgstr "Erişimi kaldır"
+
+msgid "Has access"
+msgstr "Erişimi var"
+
+msgid "Enabled"
+msgstr "Etkin"
+
+msgid "Validity (days)"
+msgstr "Geçerlilik (gün)"
+
+msgid "Git repository URL (optional)"
+msgstr "Git deposu URL’si (isteğe bağlı)"
+
+msgid "Task"
+msgstr "Görev"
+
+msgid "Search tasks"
+msgstr "Görev ara"
+
+msgid "Search tasks…"
+msgstr "Görev ara…"
+
+msgid "No tasks found"
+msgstr "Görev bulunamadı"
+
+msgid "Task status updated."
+msgstr "Görev durumu güncellendi."
+
+msgid "Task added to the queue."
+msgstr "Görev kuyruğa eklendi."
+
+msgid "Task board"
+msgstr "Görev panosu"
+
+msgid "No tasks"
+msgstr "Görev yok"
+
+msgid "Task summary"
+msgstr "Görev özeti"
+
+msgid "Queue the task or assign it to a specific agent."
+msgstr "Görevi kuyruğa bırak veya belirli bir ajana ata."
+
+msgid "Tasks"
+msgstr "Görevler"
+
+msgid "Display name"
+msgstr "Görünen ad"
+
+msgid "Data refreshed."
+msgstr "Güncel veriler yüklendi."
+
+msgid "Target agent"
+msgstr "Hedef ajan"
+
+msgid "No agents yet"
+msgstr "Henüz ajan yok"
+
+msgid "Each tool and model profile has its own identity, keys and project permissions."
+msgstr "Her araç ve model profili için bağımsız kimlik, anahtar ve proje izinleri."
+
+msgid "Any authorized agent"
+msgstr "Herhangi bir yetkili ajan"
+
+msgid "Create account"
+msgstr "Hesabı oluştur"
+
+msgid "Acceptance criteria"
+msgstr "Kabul kriterleri"
+
+msgid "Evidence link"
+msgstr "Kanıt bağlantısı"
+
+msgid "Close"
+msgstr "Kapat"
+
+msgid "Save"
+msgstr "Kaydet"
+
+msgid "Registered agents"
+msgstr "Kayıtlı ajanlar"
+
+msgid "Identity, tool profile and project permissions are managed separately."
+msgstr "Kimlik, araç profili ve proje izinleri ayrı tutulur."
+
+msgid "Copy"
+msgstr "Kopyala"
+
+msgid "Copied"
+msgstr "Kopyalandı"
+
+msgid "Username"
+msgstr "Kullanıcı adı"
+
+msgid "User created."
+msgstr "Kullanıcı oluşturuldu."
+
+msgid "Users"
+msgstr "Kullanıcılar"
+
+msgid "Add to queue"
+msgstr "Kuyruğa ekle"
+
+msgid "Requeue"
+msgstr "Kuyruğa geri al"
+
+msgid "Slug"
+msgstr "Kısa ad"
+
+msgid "List"
+msgstr "Liste"
+
+msgid "Machine"
+msgstr "Makine"
+
+msgid "Open menu"
+msgstr "Menüyü aç"
+
+msgid "Close menu"
+msgstr "Menüyü kapat"
+
+msgid "Approve"
+msgstr "Onayla"
+
+msgid "Lease ends:"
+msgstr "Oturum sonu:"
+
+msgid "Lease expired"
+msgstr "Oturum süresi doldu"
+
+msgid "PROJECT"
+msgstr "PROJE"
+
+msgid "Board"
+msgstr "Pano"
+
+msgid "Enable the profile to create a key."
+msgstr "Profili etkinleştirdikten sonra anahtar oluştur."
+
+msgid "Project"
+msgstr "Proje"
+
+msgid "Project name"
+msgstr "Proje adı"
+
+msgid "Project tasks and agent submissions."
+msgstr "Proje görevleri ve ajan teslimleri."
+
+msgid "Project permissions"
+msgstr "Proje izinleri"
+
+msgid "Project permissions updated."
+msgstr "Proje izinleri güncellendi."
+
+msgid "Create a project to see tasks, agents and reviews here."
+msgstr "Proje oluşturulduğunda görev, ajan ve inceleme akışı burada görünür."
+
+msgid "Project member"
+msgstr "Proje üyesi"
+
+msgid "Keep projects separate and grant agents access later."
+msgstr "Projeleri ayrı tut, uygun ajanlara daha sonra erişim ver."
+
+msgid "Plan projects, assign tasks to agents and review submissions in one place."
+msgstr "Projelerini planla, işi doğru ajana ver ve teslimleri tek yerden incele."
+
+msgid "Create project"
+msgstr "Projeyi oluştur"
+
+msgid "Owner"
+msgstr "Sahip"
+
+msgid "Expires:"
+msgstr "Son geçerlilik:"
+
+msgid "The server returned an invalid response."
+msgstr "Sunucu geçerli bir yanıt vermedi."
+
+msgid "Expired"
+msgstr "Süresi doldu"
+
+msgid "Done"
+msgstr "Tamamlandı"
+
+msgid "All tasks"
+msgstr "Tüm görevler"
+
+msgid "Apply"
+msgstr "Uygula"
+
+msgid "Default"
+msgstr "Varsayılan"
+
+msgid "Default model"
+msgstr "Varsayılan model"
+
+msgid "New agent"
+msgstr "Yeni ajan"
+
+msgid "New task"
+msgstr "Yeni görev"
+
+msgid "New user"
+msgstr "Yeni kullanıcı"
+
+msgid "New project"
+msgstr "Yeni proje"
+
+msgid "Administrator"
+msgstr "Yönetici"
+
+msgid "Administrator · all projects"
+msgstr "Yönetici · tüm projeler"
+
+msgid "High"
+msgstr "Yüksek"
+
+msgid "WORKSPACE"
+msgstr "ÇALIŞMA ALANI"
+
+msgid "Workspace"
+msgstr "Çalışma alanı"
+
+msgid "Could not load the workspace"
+msgstr "Çalışma alanı yüklenemedi"
+
+msgid "In progress"
+msgstr "Çalışılıyor"
+
+msgid "Priority"
+msgstr "Öncelik"
+
+msgid "priority"
+msgstr "öncelik"
+
+msgid "Initial password"
+msgstr "İlk parola"
+
+msgid "Create your first project"
+msgstr "İlk projeni oluştur"
+
+msgid "Review note"
+msgstr "İnceleme notu"
+
+msgid "In review"
+msgstr "İncelemede"
+
+msgid "Revoked"
+msgstr "İptal edildi"
+
+msgid "Revoke"
+msgstr "İptal et"
+
+msgid "Allowed projects"
+msgstr "İzinli projeler"
+
+msgid "Action"
+msgstr "İşlem"
+
+msgid "Could not complete the operation."
+msgstr "İşlem tamamlanamadı."
+
+msgid "Copy it now. You will not see it again."
+msgstr "Şimdi kopyala. Bir daha görüntülenmeyecek."

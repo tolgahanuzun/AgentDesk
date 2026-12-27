@@ -1,0 +1,24 @@
+test_artifact_upload_download_is_bounded_and_scoped (tests.test_hub.HubTests.test_artifact_upload_download_is_bounded_and_scoped) ... ok
+test_board_counts_include_empty_states_and_respect_scope (tests.test_hub.HubTests.test_board_counts_include_empty_states_and_respect_scope) ... ok
+test_dependency_and_target_are_enforced (tests.test_hub.HubTests.test_dependency_and_target_are_enforced) ... ok
+test_disabled_or_expired_token (tests.test_hub.HubTests.test_disabled_or_expired_token) ... ok
+test_expiration_and_explicit_recovery (tests.test_hub.HubTests.test_expiration_and_explicit_recovery) ... ok
+test_grant_must_intersect_owner_membership (tests.test_hub.HubTests.test_grant_must_intersect_owner_membership) ... ok
+test_human_write_csrf (tests.test_hub.HubTests.test_human_write_csrf) ... ok
+test_input_limits_and_safe_links (tests.test_hub.HubTests.test_input_limits_and_safe_links) ... ok
+test_member_projects_are_loaded_in_bulk (tests.test_hub.HubTests.test_member_projects_are_loaded_in_bulk) ... ok
+test_profile_and_hashed_credential (tests.test_hub.HubTests.test_profile_and_hashed_credential) ... ok
+test_profiles_cannot_be_managed_by_other_user (tests.test_hub.HubTests.test_profiles_cannot_be_managed_by_other_user) ... ok
+test_queue_project_filter_applies_to_running_and_queued (tests.test_hub.HubTests.test_queue_project_filter_applies_to_running_and_queued) ... ok
+test_real_login_and_logout_require_csrf (tests.test_hub.HubTests.test_real_login_and_logout_require_csrf) ... ok
+test_scope_guards_for_each_object (tests.test_hub.HubTests.test_scope_guards_for_each_object) ... ok
+test_session_and_token_are_not_interchangeable (tests.test_hub.HubTests.test_session_and_token_are_not_interchangeable) ... ok
+test_workflow_lease_wrong_agent_and_human_review (tests.test_hub.HubTests.test_workflow_lease_wrong_agent_and_human_review) ... ok
+test_simultaneous_claim_has_exactly_one_winner (tests.test_hub.ClaimRace.test_simultaneous_claim_has_exactly_one_winner) ... ok
+test_cookie_controls_templates_javascript_and_errors (tests.test_language.LanguageTests.test_cookie_controls_templates_javascript_and_errors) ... ok
+test_default_ignores_browser_language_and_invalid_cookie (tests.test_language.LanguageTests.test_default_ignores_browser_language_and_invalid_cookie) ... ok
+test_incomplete_profile_does_not_fall_back_to_global_url (tests.test_client.ProfileTests.test_incomplete_profile_does_not_fall_back_to_global_url) ... ok
+test_profile_url_takes_precedence_over_global_url (tests.test_client.ProfileTests.test_profile_url_takes_precedence_over_global_url) ... ok
+Ran 22 tests in 0.403s
+OK
+System check identified no issues (0 silenced).

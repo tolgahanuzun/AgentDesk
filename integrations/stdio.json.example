@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "agentdesk": {
+      "command": "/absolute/path/to/.venv/bin/agentdesk",
+      "args": ["--profile", "luna-low", "mcp"]
+    }
+  }
+}

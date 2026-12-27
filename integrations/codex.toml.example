@@ -1,0 +1,14 @@
+# Example for ~/.codex/config.toml. Keep tokens out of this file.
+# First: agentdesk profile set luna-low --url https://agentdesk.example.net --token-env AGENTDESK_LUNA_LOW
+[mcp_servers.agentdesk_luna_low]
+command = "/absolute/path/to/.venv/bin/agentdesk"
+args = ["--profile", "luna-low", "mcp"]
+env_vars = ["AGENTDESK_LUNA_LOW", "AGENTDESK_ARTIFACT_DIR"]
+
+# Use a separate key and connection profile for each agent.
+[mcp_servers.agentdesk_astra_low]
+command = "/absolute/path/to/.venv/bin/agentdesk"
+args = ["--profile", "astra-low", "mcp"]
+env_vars = ["AGENTDESK_ASTRA_LOW", "AGENTDESK_ARTIFACT_DIR"]
+
+# Windows command example: C:/Users/you/agentdesk/.venv/Scripts/agentdesk.exe

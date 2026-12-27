@@ -1,0 +1,36 @@
+from django.views.i18n import JavaScriptCatalog, set_language
+from django.urls import path
+from . import views as v
+
+urlpatterns = [
+    path("i18n/language/", set_language, name="set_language"),
+    path("i18n/js/", JavaScriptCatalog.as_view(packages=["agentdesk"])),
+    path("", v.panel),
+    path("login/", v.sign_in),
+    path("logout/", v.sign_out),
+    path("projects/<slug:project>/", v.panel),
+    path("agents/", v.panel, {"section": "agents"}),
+    path("members/", v.panel, {"section": "members"}),
+    path("assets/<str:name>", v.assets),
+    path("files/<uuid:pk>/", v.download),
+    path("api/v1/state/", v.state),
+    path("api/v1/projects/", v.create_project),
+    path("api/v1/projects/<slug:project>/members/", v.membership),
+    path("api/v1/projects/<slug:project>/agents/", v.human_agents_for_project),
+    path("api/v1/members/", v.members),
+    path("api/v1/agents/", v.save_agent),
+    path("api/v1/agents/<slug:account>/", v.save_agent),
+    path("api/v1/agents/<slug:account>/keys/", v.token_action),
+    path("api/v1/agents/<slug:account>/keys/<uuid:token_id>/revoke/", v.token_action),
+    path("api/v1/tasks/", v.human_tasks),
+    path("api/v1/tasks/<int:pk>/", v.human_task),
+    path("api/v1/tasks/<int:pk>/review/", v.review),
+    path("api/v1/agent/me/", v.agent_self),
+    path("api/v1/agent/queue/", v.queue),
+    path("api/v1/agent/claim/", v.claim),
+    path("api/v1/agent/tasks/<int:pk>/", v.agent_task),
+    path("api/v1/agent/tasks/<int:pk>/heartbeat/", v.work_action, {"action": "heartbeat"}),
+    path("api/v1/agent/tasks/<int:pk>/submit/", v.work_action, {"action": "submit"}),
+    path("api/v1/agent/tasks/<int:pk>/block/", v.work_action, {"action": "block"}),
+    path("api/v1/agent/tasks/<int:pk>/artifacts/", v.upload),
+]

@@ -1,0 +1,23 @@
+{% load i18n %}{% get_current_language as language %}<!doctype html>
+<html lang="{{ language }}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% translate 'Sign in' %} · AgentDesk</title><link rel="icon" href="/assets/mark.svg"><link rel="stylesheet" href="/assets/ui.css"></head>
+<body class="auth">
+<div class="auth-shell">
+<aside class="auth-brand"><div class="brand"><img src="/assets/mark.svg" alt="">AgentDesk</div>
+<div class="auth-story"><div class="eyebrow auth-kicker">{% translate 'SELF-HOSTED' %} · {% translate 'PRIVATE WORKSPACE' %}</div>
+<h1>{% translate 'Different tools.' %}<br>{% translate 'One workspace.' %}</h1>
+<p>{% translate 'Bring your projects, tasks and agents together.' %}</p>
+<div class="auth-art" aria-hidden="true"><div class="art-wire"></div><div class="art-node art-node-left"><i></i><span></span><b></b></div><div class="art-node art-node-right"><i></i><span></span><b></b></div><div class="art-center"><img src="/assets/mark.svg" alt=""></div></div></div>
+<div class="auth-footer">{% translate 'SELF-HOSTED' %} <span>•</span> AGENTDESK 0.1</div></aside>
+<main class="auth-form-wrap"><div class="auth-form-card">
+{% include "agentdesk/language.html" %}
+<div class="eyebrow login-kicker">{% translate 'AUTHENTICATION' %}</div><h2>{% translate 'Sign in' %}</h2>
+<p>{% translate 'Enter your credentials to access your workspace.' %}</p>
+<form method="post" action="/login/" class="auth-form">{% csrf_token %}
+<label>{% translate 'Username' %} <input name="username" autocomplete="username" required autofocus maxlength="80"></label>
+<label>{% translate 'Password' %} <input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+{% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+<button class="button primary login-button" type="submit">{% translate 'Sign in' %} <span aria-hidden="true">→</span></button></form>
+<p class="auth-safe"><span class="little-dot"></span> {% translate 'Only authorized users can sign in.' %}</p></div></main></div>
+</body></html>

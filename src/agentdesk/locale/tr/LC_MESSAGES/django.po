@@ -1,0 +1,257 @@
+msgid ""
+msgstr ""
+"Language: tr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "The limit of 20 active keys has been reached."
+msgstr "20 aktif anahtar sınırına ulaşıldı."
+
+msgid "Agent not found."
+msgstr "Ajan bulunamadı."
+
+msgid "Key not found or already revoked."
+msgstr "Anahtar bulunamadı veya zaten iptal edildi."
+
+msgid "Key validity must be between 1 and 365 days."
+msgstr "Anahtar geçerliliği 1–365 gün olmalı."
+
+msgid "Prerequisites must belong to the same project."
+msgstr "Bağımlılıklar aynı projede bulunmalı."
+
+msgid "Prerequisites must be task IDs."
+msgstr "Bağımlılıklar görev numarası olmalı."
+
+msgid "Queued"
+msgstr "Bekliyor"
+
+msgid "Select an agent authorized for this project."
+msgstr "Bu proje için yetkili ajan seçin."
+
+msgid "Content-Length is required."
+msgstr "Content-Length gerekiyor."
+
+msgid "Content-Type must be application/json."
+msgstr "Content-Type application/json olmalı."
+
+msgid "Cannot issue a key for a disabled agent."
+msgstr "Devre dışı ajan için anahtar çıkarılamaz."
+
+msgid "Language"
+msgstr "Dil"
+
+msgid "Other"
+msgstr "Diğer"
+
+msgid "Incomplete file transfer."
+msgstr "Dosya aktarımı eksik."
+
+msgid "File not found."
+msgstr "Dosya bulunamadı."
+
+msgid "Attachments must be between 1 byte and 20 MiB."
+msgstr "Ek dosya 1 bayt ile 20 MiB arasında olmalı."
+
+msgid "Invalid attachment name."
+msgstr "Ek dosya adı geçersiz."
+
+msgid "Blocked"
+msgstr "Engellendi"
+
+msgid "Access denied."
+msgstr "Erişim yetkiniz yok."
+
+msgid "Different tools."
+msgstr "Farklı araçlar."
+
+msgid "A valid agent key is required."
+msgstr "Geçerli bir ajan anahtarı gerekiyor."
+
+msgid "Select a valid user."
+msgstr "Geçerli bir kullanıcı seçin."
+
+msgid "Select a valid owner."
+msgstr "Geçerli bir sahip seçin."
+
+msgid "A valid task ID is required."
+msgstr "Geçerli görev numarası gerekli."
+
+msgid "A valid lease ID is required."
+msgstr "Geçerli görev oturum kimliği gerekli."
+
+msgid "Invalid JSON."
+msgstr "Geçersiz JSON."
+
+msgid "Each task can have at most 20 attachments."
+msgstr "Görev başına en fazla 20 dosya yüklenebilir."
+
+msgid "Task not found."
+msgstr "Görev bulunamadı."
+
+msgid "The task state changed or the lease is still valid."
+msgstr "Görev durumu değişti veya oturum süresi hâlâ geçerli."
+
+msgid "This task is not awaiting review."
+msgstr "Görev inceleme beklemiyor."
+
+msgid "The lease is invalid, expired or belongs to another agent."
+msgstr "Görev oturumu geçersiz, süresi dolmuş veya size ait değil."
+
+msgid "Invalid lease."
+msgstr "Görev oturumu geçersiz."
+
+msgid "The task lease has expired."
+msgstr "Görev oturumunun süresi dolmuş."
+
+msgid "Enable JavaScript to use the task board."
+msgstr "Görev paneli için JavaScript etkin olmalı."
+
+msgid "Security check failed. Refresh the page."
+msgstr "Güvenlik doğrulaması başarısız. Sayfayı yenileyin."
+
+msgid "Expected a JSON object."
+msgstr "JSON nesnesi bekleniyor."
+
+msgid "SELF-HOSTED"
+msgstr "KENDİ SUNUCUNDA"
+
+msgid "This record already exists or conflicts with another operation."
+msgstr "Kayıt zaten var veya başka bir işlemle çakıştı."
+
+msgid "Username"
+msgstr "Kullanıcı adı"
+
+msgid "Invalid username or password format."
+msgstr "Kullanıcı adı veya parola geçersiz."
+
+msgid "Invalid username or password."
+msgstr "Kullanıcı adı veya parola hatalı."
+
+msgid "User not found."
+msgstr "Kullanıcı bulunamadı."
+
+msgid "User or project not found."
+msgstr "Kullanıcı veya proje bulunamadı."
+
+msgid "AUTHENTICATION"
+msgstr "KİMLİK DOĞRULAMA"
+
+msgid "Open menu"
+msgstr "Menüyü aç"
+
+msgid "Sign in"
+msgstr "Oturum aç"
+
+msgid "Please sign in."
+msgstr "Oturum açmanız gerekiyor."
+
+msgid "Sign out"
+msgstr "Oturumu kapat"
+
+msgid "PROJECTS"
+msgstr "PROJELER"
+
+msgid "Password"
+msgstr "Parola"
+
+msgid "Invalid project slug."
+msgstr "Proje anahtarı geçersiz."
+
+msgid "Project not found."
+msgstr "Proje bulunamadı."
+
+msgid "Only administrators can create projects."
+msgstr "Proje oluşturmak için yönetici yetkisi gerekiyor."
+
+msgid "Projects"
+msgstr "Projeler"
+
+msgid "Bring your projects, tasks and agents together."
+msgstr "Projelerini, işleri ve ajanlarını aynı masada buluştur."
+
+msgid "The owner must have access to every assigned project."
+msgstr "Sahibin erişimi olmayan proje atanamaz."
+
+msgid "Done"
+msgstr "Tamamlandı"
+
+msgid "One workspace."
+msgstr "Tek çalışma alanı."
+
+msgid "No eligible queued task found."
+msgstr "Uygun bekleyen görev bulunamadı."
+
+msgid "Only blocked tasks or tasks with expired leases can be requeued."
+msgstr "Yalnız engellenen veya süresi dolan görev kuyruğa dönebilir."
+
+msgid "Only authorized users can sign in."
+msgstr "Yalnızca yetkili kullanıcılar erişebilir."
+
+msgid "New project"
+msgstr "Yeni proje"
+
+msgid "Refresh"
+msgstr "Yenile"
+
+msgid "Administrator access required."
+msgstr "Yönetici yetkisi gerekiyor."
+
+msgid "Expected application/octet-stream."
+msgstr "application/octet-stream bekleniyor."
+
+msgid "enabled must be a boolean."
+msgstr "enabled bir boolean olmalı."
+
+msgid "{key} is required or exceeds the limit of {limit} characters."
+msgstr "{key} alanı için sınır {limit} karakter."
+
+msgid "{key} must be a list with at most {limit} items."
+msgstr "{key} bir liste olmalı (en fazla {limit})."
+
+msgid "{key} must be a valid HTTP(S) URL."
+msgstr "{key} geçerli bir HTTP(S) bağlantısı olmalı."
+
+msgid "Invalid value for {key}."
+msgstr "{key} geçerli bir değer değil."
+
+msgid "{key} must be text."
+msgstr "{key} metin olmalı."
+
+msgid "{key} may contain only lowercase letters, numbers and hyphens."
+msgstr "{key} yalnızca küçük harf, rakam ve tire içerebilir."
+
+msgid "WORKSPACE"
+msgstr "ÇALIŞMA ALANI"
+
+msgid "Workspace"
+msgstr "Çalışma alanı"
+
+msgid "Loading workspace…"
+msgstr "Çalışma alanı yükleniyor…"
+
+msgid "Enter your credentials to access your workspace."
+msgstr "Çalışma alanına erişmek için kullanıcı bilgilerini gir."
+
+msgid "In progress"
+msgstr "Çalışılıyor"
+
+msgid "Too many attempts. Try again in a few minutes."
+msgstr "Çok fazla deneme. Birkaç dakika sonra tekrar deneyin."
+
+msgid "PRIVATE WORKSPACE"
+msgstr "ÖZEL ÇALIŞMA ALANI"
+
+msgid "Priority must be 1, 2 or 3."
+msgstr "Öncelik 1, 2 veya 3 olmalı."
+
+msgid "Private workspace"
+msgstr "Özel çalışma alanı"
+
+msgid "In review"
+msgstr "İncelemede"
+
+msgid "Request too large."
+msgstr "İstek çok büyük."
+
+msgid "Skip to content"
+msgstr "İçeriğe geç"

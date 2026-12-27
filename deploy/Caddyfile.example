@@ -1,0 +1,6 @@
+# Replace domain; do not expose the backend port.
+agentdesk.example.net {
+    reverse_proxy 127.0.0.1:8100 {
+        header_up X-Forwarded-Proto {scheme}
+    }
+}

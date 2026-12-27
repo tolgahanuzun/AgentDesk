@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: agentdesk
+      POSTGRES_USER: agentdesk
+      POSTGRES_PASSWORD: ${AGENTDESK_PGPASSWORD:?Set a private PostgreSQL password}
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U agentdesk -d agentdesk"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - database:/var/lib/postgresql/data
+  app:
+    build: .
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      AGENTDESK_SECRET_KEY: ${AGENTDESK_SECRET_KEY:?Set a random key of at least 50 characters}
+      AGENTDESK_DEV: ${AGENTDESK_DEV:-1}
+      AGENTDESK_ORIGIN: ${AGENTDESK_ORIGIN:-http://localhost:8100}
+      AGENTDESK_TRUST_PROXY: ${AGENTDESK_TRUST_PROXY:-0}
+      AGENTDESK_PGHOST: db
+      AGENTDESK_PGUSER: agentdesk
+      AGENTDESK_PGDATABASE: agentdesk
+      AGENTDESK_PGPASSWORD: ${AGENTDESK_PGPASSWORD:?Set a private PostgreSQL password}
+    ports:
+      - "127.0.0.1:8100:8100"
+    volumes:
+      - artifacts:/state
+    command: ["sh","-c","umask 077; agentdesk-server migrate --noinput && exec gunicorn agentdesk.wsgi:application --bind 0.0.0.0:8100 --workers 2 --timeout 55"]
+volumes:
+  database:
+  artifacts:

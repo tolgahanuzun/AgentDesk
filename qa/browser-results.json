@@ -1,0 +1,26 @@
+{
+  "checks": [
+    "deep link redirects without a session",
+    "English by default",
+    "language persists",
+    "translated board",
+    "real browser creates project and opens protected deep link",
+    "browser creates scoped key once",
+    "installed CLI authenticates and returns profile settings",
+    "CLI starts the exact selected task",
+    "CLI extends lease",
+    "CLI streams an actual UTF-8 named attachment",
+    "CLI submits real work for review",
+    "authenticated browser downloads actual uploaded bytes",
+    "MCP JSON-RPC discovers 8 tools",
+    "MCP maps to independently authenticated profile",
+    "MCP claims an actual API task and reports a blocker",
+    "remaining agent picks an eligible untargeted task",
+    "browser no page overflow at mobile",
+    "browser no page overflow at tablet",
+    "browser no page overflow at narrow",
+    "list switch and local search work",
+    "no browser runtime errors"
+  ],
+  "count": 21
+}
