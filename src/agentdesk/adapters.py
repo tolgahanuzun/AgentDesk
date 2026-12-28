@@ -6,6 +6,7 @@ import re
 import signal
 import stat
 import subprocess
+import sys
 import threading
 import time
 import tempfile
@@ -197,6 +198,34 @@ def parse_result(tool, raw, required):
         raise Blocked from None
 
 
+_WINDOWS_JOB_LAUNCHER = (
+    "import json, subprocess, sys, threading\n"
+    "line = sys.stdin.buffer.readline()\n"
+    "if not line:\n"
+    "    raise SystemExit(1)\n"
+    "argv = json.loads(line.decode('utf8'))\n"
+    "si = subprocess.STARTUPINFO()\n"
+    "si.dwFlags |= subprocess.STARTF_USESHOWWINDOW\n"
+    "si.wShowWindow = subprocess.SW_HIDE\n"
+    "p = subprocess.Popen(argv, shell=False, stdin=subprocess.PIPE, stdout=subprocess.PIPE,\n"
+    "                     stderr=subprocess.DEVNULL, startupinfo=si,\n"
+    "                     creationflags=subprocess.CREATE_NO_WINDOW)\n"
+    "def pump_in():\n"
+    "    try:\n"
+    "        with p.stdin:\n"
+    "            while chunk := sys.stdin.buffer.read(65536):\n"
+    "                p.stdin.write(chunk)\n"
+    "    except OSError:\n"
+    "        pass\n"
+    "threading.Thread(target=pump_in, daemon=True).start()\n"
+    "with p.stdout:\n"
+    "    while chunk := p.stdout.read1(65536):\n"
+    "        sys.stdout.buffer.write(chunk)\n"
+    "        sys.stdout.buffer.flush()\n"
+    "raise SystemExit(p.wait())\n"
+)
+
+
 class WindowsJob:
     """Windows Job Object that tracks and terminates an entire process tree."""
 
@@ -205,7 +234,23 @@ class WindowsJob:
         from ctypes import wintypes as w
 
         self._c = c
-        self._k32 = c.windll.kernel32
+        self._w = w
+        self._k32 = c.WinDLL("kernel32", use_last_error=True)
+        self._k32.CreateJobObjectW.argtypes = [w.LPVOID, w.LPCWSTR]
+        self._k32.CreateJobObjectW.restype = w.HANDLE
+        self._k32.SetInformationJobObject.argtypes = [w.HANDLE, c.c_int, w.LPVOID, w.DWORD]
+        self._k32.SetInformationJobObject.restype = w.BOOL
+        self._k32.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+        self._k32.AssignProcessToJobObject.restype = w.BOOL
+        self._k32.TerminateJobObject.argtypes = [w.HANDLE, w.UINT]
+        self._k32.TerminateJobObject.restype = w.BOOL
+        self._k32.QueryInformationJobObject.argtypes = [
+            w.HANDLE, c.c_int, w.LPVOID, w.DWORD, c.POINTER(w.DWORD)
+        ]
+        self._k32.QueryInformationJobObject.restype = w.BOOL
+        self._k32.CloseHandle.argtypes = [w.HANDLE]
+        self._k32.CloseHandle.restype = w.BOOL
+
         self._handle = self._k32.CreateJobObjectW(None, None)
         if not self._handle:
             raise OSError("CreateJobObjectW failed")
@@ -236,12 +281,11 @@ class WindowsJob:
             raise OSError("SetInformationJobObject failed")
 
     def assign(self, process):
-        if not self._k32.AssignProcessToJobObject(self._handle, int(process._handle)):
+        if not self._handle or not self._k32.AssignProcessToJobObject(self._handle, self._w.HANDLE(int(process._handle))):
             raise OSError("AssignProcessToJobObject failed")
 
     def active_pids(self):
-        c = self._c
-        from ctypes import wintypes as w
+        c, w = self._c, self._w
         cap = 64
         for _ in range(4):
             class PID_LIST(c.Structure):
@@ -334,20 +378,35 @@ def stage(tool, line):
     return "output"
 
 
-def supervise(argv, root, profile, prompt, required, before, heartbeat, stop):
-    job = WindowsJob() if is_windows() else None
-    proc = subprocess.Popen(argv, cwd=root, shell=False, **console_options(), env=environment(),
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            start_new_session=os.name != "nt")
-    if job is not None:
+def launch_contained(argv, root, env, windows=None, job_factory=WindowsJob):
+    """Launch argv; on Windows use a waiting launcher handshake so argv starts inside the Job Object."""
+    win = is_windows(windows)
+    if not win:
+        proc = subprocess.Popen(argv, cwd=root, shell=False, env=env,
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+        return proc, None, b""
+    job = job_factory()
+    launcher_argv = [sys.executable, "-I", "-c", _WINDOWS_JOB_LAUNCHER]
+    try:
+        proc = subprocess.Popen(launcher_argv, cwd=root, shell=False, **console_options(windows=True),
+                                env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        job.close()
+        raise
+    try:
+        job.assign(proc)
+    except OSError as exc:
         try:
-            job.assign(proc)
-        except OSError as exc:
-            try:
-                terminate(proc)
-            finally:
-                job.close()
-            raise TerminationUnconfirmed("Failed to assign process to Windows Job Object") from exc
+            terminate(proc, windows=True)
+        finally:
+            job.close()
+        raise TerminationUnconfirmed("Failed to assign launcher to Windows Job Object") from exc
+    return proc, job, json.dumps(argv).encode("utf8") + b"\n"
+
+
+def supervise(argv, root, profile, prompt, required, before, heartbeat, stop):
+    proc, job, preamble = launch_contained(argv, root, environment())
     output = bytearray()
     overflow = threading.Event()
 
@@ -372,6 +431,9 @@ def supervise(argv, root, profile, prompt, required, before, heartbeat, stop):
     def feed():
         try:
             with proc.stdin:
+                if preamble:
+                    proc.stdin.write(preamble)
+                    proc.stdin.flush()
                 proc.stdin.write(prompt)
         except OSError:
             pass

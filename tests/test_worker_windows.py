@@ -287,3 +287,46 @@ class WindowsWorkerPolicyTests(unittest.TestCase):
         with mock.patch.object(transport, "_request", side_effect=fake_request):
             transport.call("run/artifact/", lease="lease-1", file=art, content=verified)
         self.assertEqual(sent["stream"], verified)
+
+    def test_launch_contained_windows_assigns_job_before_agent_argv_released(self):
+        events = []
+
+        class FakeJob:
+            def assign(self, proc):
+                events.append(("assign", proc))
+
+            def close(self):
+                events.append(("close",))
+
+        fake_proc = mock.Mock()
+        with mock.patch.object(adapters, "console_options", return_value={}), \
+                mock.patch.object(adapters.subprocess, "Popen", side_effect=lambda argv, **kw: (events.append(("popen", argv)), fake_proc)[1]):
+            proc, job, preamble = adapters.launch_contained(
+                ["C:\\bin\\codex.exe", "--version"], self.root, {}, windows=True, job_factory=FakeJob
+            )
+        self.assertIs(proc, fake_proc)
+        self.assertIsInstance(job, FakeJob)
+        # Launcher Popen must NOT contain agent argv; agent argv is only in preamble after job.assign()
+        self.assertEqual(events[0][0], "popen")
+        self.assertNotIn("C:\\bin\\codex.exe", events[0][1])
+        self.assertEqual(events[1], ("assign", fake_proc))
+        self.assertEqual(preamble.decode("utf8").strip(), '["C:\\\\bin\\\\codex.exe", "--version"]')
+
+    def test_launch_contained_windows_cleans_up_and_raises_on_assign_failure(self):
+        closed = []
+
+        class FailingJob:
+            def assign(self, proc):
+                raise OSError("assign failed")
+
+            def close(self):
+                closed.append(True)
+
+        fake_proc = mock.Mock()
+        with mock.patch.object(adapters, "console_options", return_value={}), \
+                mock.patch.object(adapters.subprocess, "Popen", return_value=fake_proc), \
+                mock.patch.object(adapters, "terminate") as term_mock:
+            with self.assertRaises(adapters.TerminationUnconfirmed):
+                adapters.launch_contained(["C:\\bin\\codex.exe"], self.root, {}, windows=True, job_factory=FailingJob)
+        term_mock.assert_called_once_with(fake_proc, windows=True)
+        self.assertEqual(closed, [True])

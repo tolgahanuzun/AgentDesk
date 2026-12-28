@@ -4,8 +4,10 @@ Usage on Windows:
     python tests/windows_smoke.py
 """
 import io
+import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
@@ -18,7 +20,11 @@ def visible_windows_for_pid(pid):
     import ctypes
     from ctypes import wintypes
 
-    user32 = ctypes.windll.user32
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindowVisible.restype = wintypes.BOOL
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
     found = []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -35,6 +41,30 @@ def visible_windows_for_pid(pid):
     return found
 
 
+def is_pid_alive(pid):
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.GetExitCodeProcess.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    STILL_ACTIVE = 259
+    handle = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+    if not handle:
+        return False
+    try:
+        code = wintypes.DWORD()
+        return bool(k32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == STILL_ACTIVE
+    finally:
+        k32.CloseHandle(handle)
+
+
 def main():
     if os.name != "nt":
         print("SKIP: windows_smoke.py must be run on Windows (os.name == 'nt').")
@@ -48,25 +78,40 @@ def main():
     assert opts.get("creationflags") == subprocess.CREATE_NO_WINDOW, opts
     print("OK: console_options =", opts)
 
-    # Verify invisible child/grandchild process tree + Job Object stop even if parent exits
-    job = adapters.WindowsJob()
-    proc = subprocess.Popen(
-        ["cmd.exe", "/c", "start /B ping -n 20 127.0.0.1 >nul & exit /b 0"],
-        shell=False,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        **opts,
-    )
-    job.assign(proc)
-    time.sleep(0.5)
-    windows = visible_windows_for_pid(proc.pid)
-    adapters.terminate(proc, job=job)
-    assert not windows, f"Visible window detected for hidden child process: {windows}"
-    assert proc.poll() is not None, "Child process still alive after terminate()"
-    print("OK: hidden child/grandchild process tree had no visible window and terminated cleanly")
-
-    # Verify ZIP validation (valid + encrypted + oversized)
+    # Verify launch_contained + real child/grandchild PIDs: parent exits while grandchild stays alive,
+    # then terminate(proc, job=job) stops both and neither PID remains alive.
     with tempfile.TemporaryDirectory() as tmp:
+        pid_file = Path(tmp) / "pids.json"
+        child_code = (
+            "import json, os, subprocess, sys; "
+            f"g = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(30)'], "
+            "creationflags=subprocess.CREATE_NO_WINDOW); "
+            f"open({str(pid_file)!r}, 'w').write(json.dumps({{'child': os.getpid(), 'grandchild': g.pid}})); "
+            "os._exit(0)"
+        )
+        proc, job, preamble = adapters.launch_contained(
+            [sys.executable, "-I", "-c", child_code], Path(tmp), os.environ.copy()
+        )
+        proc.stdin.write(preamble)
+        proc.stdin.flush()
+        proc.stdin.close()
+
+        deadline = time.monotonic() + 5.0
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert pid_file.exists(), "Child did not record PIDs"
+        pids = json.loads(pid_file.read_text(encoding="utf8"))
+        child_pid, grandchild_pid = pids["child"], pids["grandchild"]
+        windows = visible_windows_for_pid(child_pid) + visible_windows_for_pid(grandchild_pid)
+        assert not windows, f"Visible window detected: {windows}"
+        assert is_pid_alive(grandchild_pid), f"Grandchild {grandchild_pid} was not alive before stop"
+
+        adapters.terminate(proc, job=job)
+        assert not is_pid_alive(child_pid), f"Child {child_pid} still alive after terminate()"
+        assert not is_pid_alive(grandchild_pid), f"Grandchild {grandchild_pid} still alive after terminate()"
+        print(f"OK: child={child_pid} grandchild={grandchild_pid} hidden and verified dead")
+
+        # Verify ZIP validation (valid + oversized)
         good = Path(tmp) / "delivery.zip"
         with zipfile.ZipFile(good, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("report.txt", "smoke ok")
