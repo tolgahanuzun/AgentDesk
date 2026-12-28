@@ -46,6 +46,21 @@ class RunTests(Remote, TestCase):
     def setUp(self):
         self.setup_remote()
 
+    def test_progress(self):
+        key = self.start()
+        lease = self.post(key+"/claim").json()["lease"]
+        path = key+"/heartbeat"
+        self.assertEqual(self.post(path, {"activity":"private prompt", "age":0}, lease).status_code, 400)
+        line = b'{"type":"item.started","item":{"type":"file_change","text":"secret"}}'
+        self.assertEqual(adapters.stage("omp", line), "output")
+        update = {"activity":adapters.stage("codex", line), "age":15}
+        self.assertEqual(self.post(path, update, lease).status_code, 200)
+        run = Run.objects.get()
+        self.assertEqual(run.activity, "file_change")
+        self.assertIsNotNone(run.activity_at)
+        self.assertEqual(self.post(path, {}, lease).status_code, 200)
+        self.assertEqual(Run.objects.get().activity_at, run.activity_at)
+
     def test_offline_snapshot_scope_cancel_and_manual_exclusion(self):
         Machine.objects.update(seen=timezone.now()-timedelta(hours=2))
         self.assertFalse(call(self.client,"machines/").json()["machines"][0]["online"])

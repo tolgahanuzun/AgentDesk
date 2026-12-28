@@ -31,6 +31,15 @@ class LogTests(Fixture, TestCase):
         self.admin_client = Client()
         self.admin_client.force_login(self.admin)
 
+    def test_local_day(self):
+        self.logs.mkdir()
+        (self.logs / "o-1735768800000000000.jsonl").write_text(
+            '{"time":"2025-01-01T22:00:00+00:00","action":"run_started"}\n')
+        url = "/logs/?date=2025-01-02&tz="
+        self.assertContains(self.admin_client.get(url+"Europe/Istanbul"), "run_started</summary>")
+        self.assertNotContains(self.admin_client.get(url+"UTC"), "run_started</summary>")
+        self.assertEqual(self.admin_client.get(url+"Invalid").status_code, 400)
+
     def test_access_and_csrf(self):
         normal = Client()
         normal.force_login(self.alice)

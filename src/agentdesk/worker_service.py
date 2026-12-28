@@ -7,7 +7,18 @@ import sys
 import time
 from pathlib import Path
 
+from . import adapters
 from .client import ClientError
+
+
+def service_command(executable=None, platform_name=None):
+    exe = Path(executable or sys.executable)
+    plat = platform_name or sys.platform
+    if plat == "win32" and exe.name.lower() == "python.exe":
+        pythonw = exe.with_name("pythonw.exe")
+        if pythonw.is_file():
+            exe = pythonw
+    return [str(exe), "-I", "-m", "agentdesk.cli", "worker", "run"]
 
 
 @contextlib.contextmanager
@@ -38,7 +49,7 @@ def singleton(home, check=False):
 def service(action, home):
     def run(*argv, optional=False):
         try:
-            subprocess.run(argv, check=not optional, shell=False)
+            subprocess.run(argv, check=not optional, shell=False, **adapters.console_options())
         except subprocess.CalledProcessError:
             raise ClientError("Service command failed. Check user session and installation.") from None
 
@@ -56,7 +67,7 @@ def service(action, home):
             return
     if install and not (home / "config.json").exists():
         raise ClientError("Configure the worker first.")
-    command = [sys.executable, "-I", "-m", "agentdesk.cli", "worker", "run"]
+    command = service_command()
     if sys.platform == "win32":
         name = "AgentDesk Worker " + os.getlogin()
         if install:

@@ -19,7 +19,14 @@ const icon = name => '<svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fil
 const labels = {queued:gettext("Queued"),running:gettext("In progress"),review:gettext("In review"),done:gettext("Done"),blocked:gettext("Blocked")};
 const work = Object.keys(labels);
 const priorities = {1:gettext("High"),2:"Normal",3:gettext("Low")};
-const fmt = v => v ? new Intl.DateTimeFormat(locale,{dateStyle:"short",timeStyle:"short"}).format(new Date(v)) : "—";
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const clock = new Intl.DateTimeFormat(locale,{dateStyle:"short",timeStyle:"medium",timeZone:zone});
+const fmt = v => v && Number.isFinite(Date.parse(v)) ? clock.format(new Date(v)) : "—";
+if ($("log-zone")) {
+  $("log-zone").textContent = zone;
+  document.querySelectorAll("time[datetime]").forEach(el => {el.textContent=fmt(el.dateTime);});
+  $("log-timezone").value = zone;
+}
 const first = v => (v || "?").charAt(0).toLocaleUpperCase(locale);
 const btn = (text, action, cls = "", glyph = "") => '<button type="button" class="button '+cls+'" data-action="'+e(action)+'">'+(glyph?icon(glyph):"")+e(text)+'</button>';
 const opt = (v, text, selected = false) => '<option value="'+e(v)+'" '+(selected?"selected":"")+'>'+e(text)+'</option>';
@@ -55,27 +62,50 @@ function notify(msg) {
   $("toast").hidden = false;
   toastTimer = setTimeout(()=>$("toast").hidden=true, 6500);
 }
+const dialog = $("modal");
+let dirty=false, pending=0, outside=false;
+function dismiss() {
+  if (pending || (dirty && !confirm(locale.startsWith("tr") ? "Değişiklikler silinsin mi?" : "Discard unsaved changes?"))) return;
+  closeModal();
+}
+dialog.addEventListener("input",()=>{dirty=true;});
+dialog.addEventListener("cancel",ev=>{ev.preventDefault();dismiss();});
+function backdrop(ev) {
+  const r=dialog.getBoundingClientRect();
+  return ev.target===dialog && (ev.clientX<r.left || ev.clientX>r.right || ev.clientY<r.top || ev.clientY>r.bottom);
+}
+dialog.addEventListener("pointerdown",ev=>{outside=backdrop(ev);});
+dialog.addEventListener("click",ev=>{if(outside && backdrop(ev)) dismiss();outside=false;});
 function setModal(title, lead, content) {
+  dirty=false;
   $("modal-inner").innerHTML = '<div class="modal-head"><div><h2 id="modal-title">'+e(title)+'</h2><p>'+e(lead)+'</p></div>'+btn(gettext("Close"),"close","ghost")+'</div><div class="modal-content">'+content+'</div>';
-  if (!$("modal").open) $("modal").showModal();
+  const x=dialog.querySelector('[data-action="close"]');
+  x.setAttribute("aria-label",gettext("Close"));
+  x.textContent="×";
+  if (!dialog.open) dialog.showModal();
+  else x.focus();
   $("modal").scrollTop = 0;
 }
 function closeModal() { $("modal").close(); }
-$("modal").addEventListener("close", () => {$("modal-inner").replaceChildren();});
+$("modal").addEventListener("close", () => {if (!dialog.open) $("modal-inner").replaceChildren();});
 function wireForm(id, send) {
   $(id).addEventListener("submit",async ev=>{
     ev.preventDefault();
     const form = ev.currentTarget, button = ev.submitter, err = form.querySelector(".form-error");
+    const inDialog=dialog.contains(form);
+    if(inDialog && pending) return;
+    if(inDialog) pending++;
     err.hidden = true;
     if (button) button.disabled = true;
     try {await send(Object.fromEntries(new FormData(form)), button);}
     catch (exc) {err.textContent = exc.message; err.hidden = false;}
-    finally {if (button) button.disabled = false;}
+    finally {if(inDialog) pending--;if (button) button.disabled = false;}
   });
 }
 
 function drawNav() {
   $("global-nav").innerHTML = nav("/", gettext("All tasks"),icon("board"),pageSection==="board"&&!active)
+    +nav("/archives/",archiveTitle,icon("list"),pageSection==="archives")
     +nav("/review/",gettext("Review workspace"),icon("review"),pageSection==="review")
     +(app.user.manage_agents ? nav("/agents/",gettext("Agents"),icon("agents"),pageSection==="agents") : "")
     +(app.user.admin ? nav("/members/",gettext("Users"),icon("members"),pageSection==="members") : "");
@@ -91,8 +121,22 @@ function hero(label, title, subtitle, action) {
 }
 function empty(title, description) {return '<div class="empty"><strong>'+e(title)+'</strong><p>'+e(description)+'</p></div>';}
 
+const archiveTitle=locale.startsWith("tr")?"Arşiv":"Archives";
+function archiveButton(t) {
+  if (!canOperate(t.project) || t.state!=="done") return "";
+  const tr=locale.startsWith("tr");
+  return t.archived_at ? btn(tr?"Geri al":"Restore","restore:"+t.id) : btn(tr?"Arşivle":"Archive","archive:"+t.id);
+}
+function activity(r) {
+  if (!r?.activity_at) return "";
+  const stages=locale.startsWith("tr")
+    ? {command_execution:"Komut",file_change:"Dosya değişikliği",agent_message:"Ajan mesajı",output:"CLI çıktısı"}
+    : {command_execution:"Command",file_change:"File change",agent_message:"Agent message",output:"CLI output"};
+  return '<p class="quiet">'+e(stages[r.activity])+' · '+e(fmt(r.activity_at))+'</p>';
+}
 function runActions(t) {
-  if (!canOperate(t.project)) return "";
+  if (t.state==="done") return archiveButton(t);
+  if (!canOperate(t.project)) return activity(t.run);
   const r=t.run;
   if (!r && !t.startable) return "";
   const states={requested:gettext("Requested"),running:gettext("Running"),blocked:gettext("Blocked"),
@@ -102,7 +146,7 @@ function runActions(t) {
     if (!r.stopping) actions+=btn(gettext("Stop"),"stop:"+t.id,"danger");
     if (t.lease_expired && t.run.can_release) actions+=btn(gettext("Release lock"),"release:"+t.id);
   } else if (t.startable) actions=btn(gettext("Start"),"start:"+t.id,"primary");
-  return '<div class="run-actions"><span>'+e(r?(r.stopping?gettext("Stopping"):states[r.state]):t.target)+'</span>'+actions+'</div>';
+  return activity(r)+'<div class="run-actions"><span>'+e(r?(r.stopping?gettext("Stopping"):states[r.state]):t.target)+'</span>'+actions+'</div>';
 }
 
 function machinePanel(machines) {
@@ -210,6 +254,7 @@ async function refresh() {
   app = await api("state/");
   drawNav();
   if (pageSection==="logs") return;
+  if (pageSection==="archives") return drawReview((await api("review/?archived=1")).tasks);
   if (pageSection==="review") return active ? drawReviewDetail(active) : drawReview((await api("review/")).tasks);
   if (pageSection==="settings") return drawSettings(await api("projects/"+encodeURIComponent(active)+"/settings/"));
   if (pageSection==="agents") return drawAgents((await api("machines/")).machines);
@@ -255,6 +300,8 @@ async function detail(id) {
     '<div class="bad-states"><span class="badge priority-'+t.priority+'">'+priorities[t.priority]+' '+gettext("priority")+'</span>'
     +(t.agent_name||t.target ? '<span class="badge">'+e(t.agent_name||t.target)+'</span>' : "")+(t.lease_expired ? '<span class="badge expired">'+gettext("Lease expired")+'</span>' : "")+'</div>'
     +(t.branch ? '<div class="info"><strong>Branch:</strong> '+e(t.branch)+'</div>' : "")
+    +activity(t.run)+archiveButton(t)
+    +'<p class="quiet">'+gettext("Created on")+' · '+e(fmt(t.created))+'</p>'
     +(t.lease_until ? '<div class="info"><strong>'+gettext("Lease ends:")+'</strong> '+e(fmt(t.lease_until))+'</div>' : "")
     +(t.prerequisites.length ? '<div class="info"><strong>'+gettext("Dependencies:")+'</strong> '+t.prerequisites.map(x=>"#"+x).join(", ")+'</div>' : "")
     +info(gettext("Task summary"),t.description)+info(gettext("Acceptance criteria"),t.acceptance)+info(gettext("Agent report"),t.report)+info(gettext("Review note"),t.review_note)
@@ -368,13 +415,15 @@ const reviewFilterKeys=["project","task","agent","model","effort","attempt","sta
 function drawReview(tasks) {
   reviewTasks=tasks;
 
-  crumb(gettext("Review workspace"));
+  const archived=pageSection==="archives";
+  const heading=archived?archiveTitle:gettext("Review workspace");
+  crumb(heading);
   const options=(key,values)=>opt("",gettext("All"))+Array.from(new Set(values.filter(v=>v!==null&&v!==undefined&&v!=="").map(String))).sort((a,b)=>a.localeCompare(b,locale)).map(v=>opt(v,key==="project"?projectLabel(v):key==="status"?(labels[v]||v):v,reviewFilters[key]===v)).join("");
-  if (!Object.keys(reviewFilters).length) reviewFilters.status="review";
+  if (!Object.keys(reviewFilters).length) reviewFilters.status=archived?"":"review";
   const select=(key,label,values)=>'<label>'+e(label)+'<select id="review-'+key+'" data-filter="'+key+'">'+options(key,values)+'</select></label>';
   const date=(key,label)=>'<label>'+e(label)+'<input type="date" id="review-'+key+'" data-filter="'+key+'" value="'+e(reviewFilters[key]||"")+'"></label>';
-  $("main").innerHTML=hero(gettext("WORKSPACE"),gettext("Review workspace"),gettext("Inspect deliveries, reports and review decisions."),"")
-    +'<div class="surface"><div class="board-head"><h2>'+gettext("Review queue")+'</h2>'+btn(gettext("Clear filters"),"clear-review")+'</div><div class="filter-grid">'
+  $("main").innerHTML=hero(gettext("WORKSPACE"),heading,gettext("Inspect deliveries, reports and review decisions."),"")
+    +'<div class="surface"><div class="board-head"><h2>'+(archived?labels.done:gettext("Review queue"))+'</h2>'+btn(gettext("Clear filters"),"clear-review")+'</div><div class="filter-grid">'
     +select("project",gettext("Project"),tasks.map(t=>t.project))
     +'<label>'+gettext("Task")+'<input type="search" id="review-task" data-filter="task" value="'+e(reviewFilters.task||"")+'"></label>'
     +select("agent",gettext("Agent"),tasks.map(t=>t.agent_name||t.agent))
@@ -405,7 +454,7 @@ function drawReviewResults() {
     '<article class="surface review-card"><div class="bad-states"><span class="badge">'+e(projectLabel(t.project))+'</span><span class="badge">'+e(labels[t.state]||t.state)+'</span></div>'
     +'<h2><a class="review-link" href="'+reviewUrl(t.id)+'">#'+t.id+' · '+e(t.title)+'</a></h2>'
     +'<p class="quiet">'+e([t.agent_name||t.agent,t.model,t.effort].filter(Boolean).join(" · "))+'</p>'
-    +'<p class="quiet">'+gettext("Attempt")+' '+e(t.attempt)+' · '+e(fmt(t.modified))+'</p></article>').join("")+'</div>'
+    +'<p class="quiet">'+gettext("Attempt")+' '+e(t.attempt)+' · '+e(fmt(t.modified))+'</p>'+(pageSection==='archives'?archiveButton(t):'')+'</article>').join("")+'</div>'
     :empty(gettext("No tasks found"),gettext("Try another search or project."));
 }
 function attachments(t) {
@@ -424,7 +473,7 @@ async function drawReviewDetail(id) {
   crumb(gettext("Review workspace"));
   const decision=t.state==="review"&&canReview(t.project);
   const history=(t.history||[]).map(h=>'<div class="history-row"><strong>'+e(h.action==="changes"?gettext("Request changes"):gettext("Approve"))+' · '+gettext("Attempt")+' '+e(h.attempt)+'</strong><p class="quiet">'+e([h.user,fmt(h.created)].join(" · "))+'</p>'+(h.note?'<p class="pre">'+e(h.note)+'</p>':"")+(h.report?'<p class="pre">'+e(h.report)+'</p>':"")+'</div>').join("");
-  const runs=(t.runs||[]).map(r=>'<div class="history-row"><strong>'+e(r.state)+'</strong><p class="quiet">'+e([r.agent,r.model,r.effort,fmt(r.created),r.ended?fmt(r.ended):""].filter(Boolean).join(" · "))+'</p></div>').join("");
+  const runs=(t.runs||[]).map(r=>'<div class="history-row"><strong>'+e(r.state)+'</strong><p class="quiet">'+e([r.agent,r.model,r.effort,fmt(r.created),r.ended?fmt(r.ended):""].filter(Boolean).join(" · "))+'</p>'+activity(r)+'</div>').join("");
   $("main").innerHTML='<a class="back-link" href="/review/">← '+gettext("Review queue")+'</a>'
     +hero(projectLabel(t.project), "#"+t.id+" · "+t.title,labels[t.state]||t.state,"")
     +'<div class="detail-grid"><div class="detail-main">'
@@ -436,7 +485,7 @@ async function drawReviewDetail(id) {
     +(decision?panel(gettext("Review decision"),'<form class="form-grid" id="review-form"><label>'+gettext("Review note")+'<textarea name="note" maxlength="5000"></textarea></label>'+formErr
       +'<div class="form-actions"><button type="submit" name="changes" class="button">'+gettext("Request changes")+'</button><button type="submit" name="approve" class="button primary">'+gettext("Approve")+'</button></div></form>'):"")
     +'</div><aside class="detail-side">'
-    +panel(gettext("Delivery"),'<div class="detail-meta"><span>'+gettext("Role")+' <b>'+e(roleLabel(projectFor(t.project)?.role))+'</b></span><span>'+gettext("Attempt")+' <b>'+e(t.attempt)+'</b></span><span>'+gettext("Agent")+' <b>'+e(t.agent_name||t.agent||"—")+'</b></span><span>'+gettext("Model")+' <b>'+e(t.model||"—")+'</b></span><span>'+gettext("Effort")+' <b>'+e(t.effort||"—")+'</b></span><span>'+gettext("Last updated")+' <b>'+e(fmt(t.modified))+'</b></span></div>')
+    +archiveButton(t)+panel(gettext("Delivery"),'<p class="quiet">'+gettext("Created on")+' · '+e(fmt(t.created))+'</p>'+'<div class="detail-meta"><span>'+gettext("Role")+' <b>'+e(roleLabel(projectFor(t.project)?.role))+'</b></span><span>'+gettext("Attempt")+' <b>'+e(t.attempt)+'</b></span><span>'+gettext("Agent")+' <b>'+e(t.agent_name||t.agent||"—")+'</b></span><span>'+gettext("Model")+' <b>'+e(t.model||"—")+'</b></span><span>'+gettext("Effort")+' <b>'+e(t.effort||"—")+'</b></span><span>'+gettext("Last updated")+' <b>'+e(fmt(t.modified))+'</b></span></div>')
     +panel(gettext("Worker runs"),runs||'<p class="quiet">'+gettext("No runs yet")+'</p>')
     +panel(gettext("Review history"),history||'<p class="quiet">'+gettext("No review history yet")+'</p>')
     +'</aside></div>';
@@ -500,7 +549,15 @@ document.addEventListener("click",async ev=>{
   const el=ev.target.closest("[data-action]");
   if (!el) return;
   const [cmd,key,extra]=el.dataset.action.split(":");
+  const modalAction=dialog.contains(el) && !["close","refresh-close"].includes(cmd);
+  if(dialog.contains(el) && pending) return;
+  if(modalAction) pending++;
   try {
+    if (["archive","restore"].includes(cmd)) {
+      await api("tasks/"+key+"/archive/",{action:cmd});
+      if(dialog.open) closeModal();
+      await refresh();
+    }
     if (cmd==="clear-review") {reviewFilters={status:""};drawReview(reviewTasks);}
     if (["settings-role","settings-remove","agent-access"].includes(cmd)) await settingsAction(cmd,key);
     if (["start","stop","release"].includes(cmd)) {
@@ -532,7 +589,7 @@ document.addEventListener("click",async ev=>{
     if (cmd==="access") accessForm(key);
     if (cmd==="detail") await detail(key);
     if (cmd==="edit-task") await editTask(key);
-    if (cmd==="close") closeModal();
+    if (cmd==="close") dismiss();
     if (cmd==="refresh-close") {closeModal();await refresh();}
     if (cmd==="view") {
       view=key;
@@ -548,6 +605,7 @@ document.addEventListener("click",async ev=>{
       await refresh();keyForm(key);
     }
   } catch (err) {notify(err.message);}
+  finally {if(modalAction) pending--;}
 });
 $("add-project-side").addEventListener("click",projectForm);
 $("reload").addEventListener("click",()=>pageSection==="logs" ? location.reload() : refresh().then(()=>notify(gettext("Data refreshed."))).catch(err=>notify(err.message)));
@@ -557,3 +615,13 @@ $("nav-toggle").addEventListener("click",ev=>{
   ev.currentTarget.setAttribute("aria-label",open?gettext("Close menu"):gettext("Open menu"));
 });
 refresh().catch(err=>{$("main").innerHTML=empty(gettext("Could not load the workspace"),err.message);});
+if (pageSection==="board") setInterval(async ()=>{
+  if (document.hidden || dialog.open || !taskData?.tasks.some(t=>t.run?.state==="running")) return;
+  try {
+    const data=await api("tasks/"+(active?"?project="+encodeURIComponent(active):""));
+    if (!dialog.open && !$("task-results").contains(document.activeElement)) {
+      taskData=data;
+      drawTasks();
+    }
+  } catch(err) {notify(err.message);}
+}, 600000);
