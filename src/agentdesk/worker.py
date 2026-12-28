@@ -23,6 +23,22 @@ HOME = Path.home() / ".agentdesk" / "worker"
 CONFIG = HOME / "config.json"
 
 
+def read_artifact(file, heartbeat=None):
+    handle = os.open(file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0))
+    with os.fdopen(handle, "rb") as source:
+        info = os.fstat(handle)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or not os.path.samestat(info, file.lstat()) or file.resolve().parent != file.parent):
+            raise adapters.Blocked
+        content = source.read(adapters.MAX_ARTIFACT_BYTES + 1)
+        if not 0 < len(content) <= adapters.MAX_ARTIFACT_BYTES:
+            raise adapters.Blocked
+    if file.suffix.lower() == ".zip":
+        adapters.verify_zip_bytes(content, heartbeat=heartbeat)
+    return content
+
+
 class Transport(Client):
     route = "/api/v1/worker/"
 
@@ -31,22 +47,13 @@ class Transport(Client):
             raise ClientError("Invalid machine token.")
         self.base, self.token, self.opener = checked_url(url), token, build_opener(_NoRedirect())
 
-    def call(self, path, data=None, lease=None, file=None):
+    def call(self, path, data=None, lease=None, file=None, content=None):
         headers = {"X-AgentDesk-Lease": lease} if lease else {}
         if file:
-            handle = os.open(file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-                             | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0))
-            with os.fdopen(handle, "rb") as source:
-                info = os.fstat(handle)
-                if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
-                        or not os.path.samestat(info, file.lstat()) or file.resolve().parent != file.parent):
-                    raise adapters.Blocked
-                content = source.read(20 * 1024 * 1024 + 1)
-                if not 0 < len(content) <= 20 * 1024 * 1024:
-                    raise adapters.Blocked
+            payload = content if content is not None else read_artifact(file)
             headers.update({"Content-Type": "application/octet-stream",
                             "X-Artifact-Name": quote(file.name, safe="")})
-            return self._request("POST", path, stream=content, headers=headers)
+            return self._request("POST", path, stream=payload, headers=headers)
         return self._request("POST", path, data or {}, headers=headers)
 
 
@@ -139,17 +146,26 @@ class Supervisor:
             if state == "finished":
                 for name in required:
                     artifact_path = root / name
-                    if name.lower().endswith(".zip"):
-                        adapters.verify_zip_file(artifact_path)
                     heartbeat()
+                    content = read_artifact(artifact_path, heartbeat=heartbeat)
                     for attempt in range(3):
                         try:
-                            self.api.call(prefix+"artifact/", lease=lease, file=artifact_path)
+                            self.api.call(prefix+"artifact/", lease=lease, file=artifact_path, content=content)
                             break
                         except ClientError:
                             if attempt == 2 or self.stop.wait(2**attempt):
                                 raise
                             heartbeat()
+        except adapters.TerminationUnconfirmed:
+            state, report = "blocked", "Process termination unconfirmed; workspace locked."
+            for attempt in range(3):
+                try:
+                    self.api.call(prefix+"finish/", dict(state=state, report=report), lease)
+                    break
+                except ClientError:
+                    if attempt == 2 or self.stop.wait(2**attempt):
+                        break
+            raise
         except adapters.Blocked:
             state, report = "blocked", "Local policy, permission or output validation failed."
         except ClientError:

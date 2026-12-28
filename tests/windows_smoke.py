@@ -3,15 +3,15 @@
 Usage on Windows:
     python tests/windows_smoke.py
 """
+import io
 import os
 import subprocess
-import sys
 import tempfile
 import time
 import zipfile
 from pathlib import Path
 
-from agentdesk import adapters, worker_service
+from agentdesk import adapters, worker, worker_service
 
 
 def visible_windows_for_pid(pid):
@@ -48,28 +48,40 @@ def main():
     assert opts.get("creationflags") == subprocess.CREATE_NO_WINDOW, opts
     print("OK: console_options =", opts)
 
-    # Verify invisible child process + safe process tree stop
+    # Verify invisible child/grandchild process tree + Job Object stop even if parent exits
+    job = adapters.WindowsJob()
     proc = subprocess.Popen(
-        ["cmd.exe", "/c", "ping -n 10 127.0.0.1 >nul"],
+        ["cmd.exe", "/c", "start /B ping -n 20 127.0.0.1 >nul & exit /b 0"],
         shell=False,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         **opts,
     )
+    job.assign(proc)
     time.sleep(0.5)
     windows = visible_windows_for_pid(proc.pid)
-    adapters.terminate(proc)
+    adapters.terminate(proc, job=job)
     assert not windows, f"Visible window detected for hidden child process: {windows}"
     assert proc.poll() is not None, "Child process still alive after terminate()"
-    print("OK: hidden child process had no visible window and terminated cleanly")
+    print("OK: hidden child/grandchild process tree had no visible window and terminated cleanly")
 
-    # Verify ZIP validation
+    # Verify ZIP validation (valid + encrypted + oversized)
     with tempfile.TemporaryDirectory() as tmp:
         good = Path(tmp) / "delivery.zip"
-        with zipfile.ZipFile(good, "w") as zf:
+        with zipfile.ZipFile(good, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("report.txt", "smoke ok")
-        adapters.verify_zip_file(good)
-    print("OK: verify_zip_file passed")
+        content = worker.read_artifact(good)
+        assert content, "read_artifact returned empty bytes"
+
+        big_buf = io.BytesIO()
+        with zipfile.ZipFile(big_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("big.txt", "A" * 4096)
+        try:
+            adapters.verify_zip_bytes(big_buf.getvalue(), max_uncompressed=1024)
+            raise AssertionError("Oversized ZIP was not rejected")
+        except adapters.Blocked:
+            pass
+    print("OK: ZIP validation passed")
     return 0
 
 

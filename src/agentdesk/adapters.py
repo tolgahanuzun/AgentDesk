@@ -1,4 +1,5 @@
 """Only local profiles produce argv. Task content goes to stdin."""
+import io
 import json
 import os
 import re
@@ -9,15 +10,25 @@ import threading
 import time
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 from .client import get_profiles, ClientError
 
 
 HEARTBEAT_SECONDS = 15
+MAX_ARTIFACT_BYTES = 20 * 1024 * 1024
+MAX_ZIP_ENTRIES = 2000
+MAX_ZIP_UNCOMPRESSED = 256 * 1024 * 1024
+MAX_ZIP_VERIFY_SECONDS = 10.0
+ALLOWED_ZIP_METHODS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 
 
 class Blocked(Exception):
+    pass
+
+
+class TerminationUnconfirmed(RuntimeError):
     pass
 
 
@@ -91,13 +102,56 @@ def probe(profile, windows=None):
         return False
 
 
-def verify_zip_file(path):
+def verify_zip_bytes(data, *, max_entries=MAX_ZIP_ENTRIES, max_uncompressed=MAX_ZIP_UNCOMPRESSED,
+                     timeout=MAX_ZIP_VERIFY_SECONDS, heartbeat=None):
+    if not isinstance(data, (bytes, bytearray, memoryview)) or not 0 < len(data) <= MAX_ARTIFACT_BYTES:
+        raise Blocked
+    deadline = time.monotonic() + timeout
+    next_hb = time.monotonic() + HEARTBEAT_SECONDS
     try:
-        with zipfile.ZipFile(path, "r") as archive:
-            if not archive.namelist() or archive.testzip() is not None:
+        with zipfile.ZipFile(io.BytesIO(data), "r") as archive:
+            infos = archive.infolist()
+            if not infos or len(infos) > max_entries:
                 raise Blocked
-    except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile):
+            declared_total = 0
+            for info in infos:
+                if info.flag_bits & 0x1:
+                    raise Blocked
+                if info.compress_type not in ALLOWED_ZIP_METHODS:
+                    raise Blocked
+                declared_total += info.file_size
+                if declared_total > max_uncompressed:
+                    raise Blocked
+            actual_total = 0
+            for info in infos:
+                if time.monotonic() > deadline:
+                    raise Blocked
+                with archive.open(info, "r") as stream:
+                    while chunk := stream.read(65536):
+                        actual_total += len(chunk)
+                        now = time.monotonic()
+                        if actual_total > max_uncompressed or now > deadline:
+                            raise Blocked
+                        if heartbeat and now >= next_hb:
+                            heartbeat()
+                            next_hb = now + HEARTBEAT_SECONDS
+    except Blocked:
+        raise
+    except (OSError, EOFError, ValueError, RuntimeError, NotImplementedError,
+            zlib.error, zipfile.BadZipFile, zipfile.LargeZipFile):
         raise Blocked from None
+
+
+def verify_zip_file(path, **kwargs):
+    try:
+        p = Path(path)
+        info = p.lstat()
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_ARTIFACT_BYTES:
+            raise Blocked
+        data = p.read_bytes()
+    except OSError:
+        raise Blocked from None
+    verify_zip_bytes(data, **kwargs)
 
 
 def outputs(root, names):
@@ -143,18 +197,95 @@ def parse_result(tool, raw, required):
         raise Blocked from None
 
 
-def terminate(process, windows=None):
+class WindowsJob:
+    """Windows Job Object that tracks and terminates an entire process tree."""
+
+    def __init__(self):
+        import ctypes as c
+        from ctypes import wintypes as w
+
+        self._c = c
+        self._k32 = c.windll.kernel32
+        self._handle = self._k32.CreateJobObjectW(None, None)
+        if not self._handle:
+            raise OSError("CreateJobObjectW failed")
+
+        class IO_COUNTERS(c.Structure):
+            _fields_ = [(n, c.c_uint64) for n in ("ReadOperationCount", "WriteOperationCount",
+                        "OtherOperationCount", "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+        class BASIC_LIMIT(c.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", c.c_int64), ("PerJobUserTimeLimit", c.c_int64),
+                ("LimitFlags", w.DWORD), ("MinimumWorkingSetSize", c.c_size_t),
+                ("MaximumWorkingSetSize", c.c_size_t), ("ActiveProcessLimit", w.DWORD),
+                ("Affinity", c.c_size_t), ("PriorityClass", w.DWORD), ("SchedulingClass", w.DWORD),
+            ]
+
+        class EXTENDED_LIMIT(c.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", BASIC_LIMIT), ("IoInfo", IO_COUNTERS),
+                ("ProcessMemoryLimit", c.c_size_t), ("JobMemoryLimit", c.c_size_t),
+                ("PeakProcessMemoryUsed", c.c_size_t), ("PeakJobMemoryUsed", c.c_size_t),
+            ]
+
+        info = EXTENDED_LIMIT()
+        info.BasicLimitInformation.LimitFlags = 0x00002000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not self._k32.SetInformationJobObject(self._handle, 9, c.byref(info), c.sizeof(info)):
+            self.close()
+            raise OSError("SetInformationJobObject failed")
+
+    def assign(self, process):
+        if not self._k32.AssignProcessToJobObject(self._handle, int(process._handle)):
+            raise OSError("AssignProcessToJobObject failed")
+
+    def active_pids(self):
+        c = self._c
+        from ctypes import wintypes as w
+        cap = 64
+        for _ in range(4):
+            class PID_LIST(c.Structure):
+                _fields_ = [("NumberOfAssignedProcesses", w.DWORD),
+                            ("NumberOfProcessIdsInList", w.DWORD),
+                            ("ProcessIdList", c.c_size_t * cap)]
+            buf = PID_LIST()
+            if self._k32.QueryInformationJobObject(self._handle, 3, c.byref(buf), c.sizeof(buf), None):
+                return [int(buf.ProcessIdList[i]) for i in range(buf.NumberOfProcessIdsInList)]
+            cap *= 4
+        raise OSError("QueryInformationJobObject failed")
+
+    def terminate_and_verify(self, timeout=5.0):
+        if not self._handle:
+            return
+        if not self._k32.TerminateJobObject(self._handle, 1):
+            raise TerminationUnconfirmed("TerminateJobObject failed")
+        deadline = time.monotonic() + timeout
+        while True:
+            pids = self.active_pids()
+            if not pids:
+                self.close()
+                return
+            if time.monotonic() >= deadline:
+                raise TerminationUnconfirmed(f"Process tree still active: {pids}")
+            time.sleep(0.05)
+
+    def close(self):
+        if self._handle:
+            self._k32.CloseHandle(self._handle)
+            self._handle = None
+
+
+def terminate(process, windows=None, job=None):
     if is_windows(windows):
-        if process.poll() is None:
+        if job is not None:
+            job.terminate_and_verify()
+        else:
             cmd = [str(Path(os.environ["SystemRoot"]) / "System32/taskkill.exe"),
                    "/PID", str(process.pid), "/T", "/F"]
             res = subprocess.run(cmd, check=False, **console_options(windows=True),
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if res.returncode and process.poll() is None:
-                try:
-                    process.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    raise subprocess.CalledProcessError(res.returncode, cmd) from None
+            if res.returncode:
+                raise TerminationUnconfirmed(f"taskkill exited with {res.returncode}")
     else:
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -204,9 +335,19 @@ def stage(tool, line):
 
 
 def supervise(argv, root, profile, prompt, required, before, heartbeat, stop):
+    job = WindowsJob() if is_windows() else None
     proc = subprocess.Popen(argv, cwd=root, shell=False, **console_options(), env=environment(),
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             start_new_session=os.name != "nt")
+    if job is not None:
+        try:
+            job.assign(proc)
+        except OSError as exc:
+            try:
+                terminate(proc)
+            finally:
+                job.close()
+            raise TerminationUnconfirmed("Failed to assign process to Windows Job Object") from exc
     output = bytearray()
     overflow = threading.Event()
 
@@ -256,10 +397,10 @@ def supervise(argv, root, profile, prompt, required, before, heartbeat, stop):
                 deadline = time.monotonic()+HEARTBEAT_SECONDS
     finally:
         try:
-            terminate(proc)
-        except (OSError, subprocess.SubprocessError) as exc:
+            terminate(proc, job=job)
+        except (OSError, subprocess.SubprocessError, TerminationUnconfirmed) as exc:
             # Keep the durable workspace marker and the server reservation.
-            raise RuntimeError("Process termination unconfirmed") from exc
+            raise TerminationUnconfirmed("Process termination unconfirmed") from exc
     reader.join(5)
     if proc.returncode:
         raise OSError("Agent process failed")
@@ -270,7 +411,4 @@ def supervise(argv, root, profile, prompt, required, before, heartbeat, stop):
         after = outputs(root, required)
         if any(not info or not info[1] or before[name] == info for name, info in after.items()):
             raise Blocked
-        for name in required:
-            if name.lower().endswith(".zip"):
-                verify_zip_file(root / name)
     return state, report
