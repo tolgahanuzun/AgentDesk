@@ -38,7 +38,7 @@ def decorate(tasks, user=None):
         agent = agents.get(t["target"])
         r = runs.get(t["id"])
         if r:
-            t["run"] = {"id": str(r.pk), "state": r.state, "stopping": r.stopping,
+            t["run"] = {"id": str(r.pk), "activity": r.activity, "activity_at": r.activity_at, "state": r.state, "stopping": r.stopping,
                         "can_release": bool(user and (user.is_superuser or user.pk == r.machine.owner_id))}
         t["startable"] = bool(agent and t["state"] == "queued" and not t["blocked_on"]
                               and agent.worker.capabilities.get(agent.pk, {}).get(t["project"]))
@@ -249,6 +249,16 @@ def worker(request, action, key=None):
         if run.stopping:
             return error(_("Stop requested."), 409)
         if action == "heartbeat":
+            data = v.payload(request) if request.body else {}
+            if "activity" in data:
+                stage = v.choose(data, "activity", {"output", "command_execution", "file_change", "agent_message"})
+                age = data.get("age")
+                if type(age) is not int or not 0 <= age <= 86400:
+                    return conflict()
+                observed = timezone.now() - timedelta(seconds=age)
+                if not run.activity_at or observed > run.activity_at:
+                    run.activity, run.activity_at = stage, observed
+                    run.save(update_fields=["activity", "activity_at"])
             task.lease_until = until
             task.save(update_fields=["lease_until"])
             return JsonResponse({"ok": True})

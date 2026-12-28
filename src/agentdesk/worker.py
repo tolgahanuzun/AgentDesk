@@ -125,8 +125,8 @@ class Supervisor:
         profile = self.profiles.get(snapshot["account"])
         required = []
         state, report = "blocked", "Local configuration, permission or result validation failed."
-        def heartbeat():
-            self.api.call(prefix+"heartbeat/", lease=lease)
+        def heartbeat(update=None):
+            self.api.call(prefix+"heartbeat/", data=update, lease=lease)
         try:
             if (not profile or not root or not self.available.get(snapshot["account"])
                     or root.resolve(strict=True) != root or fingerprint(root) != snapshot["workspace"]
@@ -138,10 +138,13 @@ class Supervisor:
             state, report = adapters.execute(profile, root, job["task"], required, heartbeat, self.stop)
             if state == "finished":
                 for name in required:
+                    artifact_path = root / name
+                    if name.lower().endswith(".zip"):
+                        adapters.verify_zip_file(artifact_path)
                     heartbeat()
                     for attempt in range(3):
                         try:
-                            self.api.call(prefix+"artifact/", lease=lease, file=root/name)
+                            self.api.call(prefix+"artifact/", lease=lease, file=artifact_path)
                             break
                         except ClientError:
                             if attempt == 2 or self.stop.wait(2**attempt):

@@ -105,3 +105,6 @@ dialog{border:1px solid #dfdff0;border-radius:17px;width:min(620px,calc(100vw - 
 @media(max-width:950px){.review-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.detail-grid{grid-template-columns:1fr}.surface{padding:13px}.review-grid{grid-template-columns:1fr}}
 @media(max-width:420px){.filter-grid{gap:8px}.form-row{grid-template-columns:1fr}.settings-tabs .button{white-space:normal}.topbar{gap:6px}.breadcrumbs{font-size:.7rem}}
+html:has(dialog[open]){overflow:hidden}
+dialog[open]{overscroll-behavior:contain;overflow-y:auto}
+.modal-head [data-action="close"]{min-width:44px;min-height:44px;font-size:24px}

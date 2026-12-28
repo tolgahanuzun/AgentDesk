@@ -13,7 +13,7 @@ from itertools import islice
 
 from django.conf import settings
 
-AUDIT = ("member_viewer", "member_reviewer", "member_operator", "member_admin", "member_removed",
+AUDIT = ("archive", "restore", "member_viewer", "member_reviewer", "member_operator", "member_admin", "member_removed",
          "review_approve", "review_changes", "review_recover", "credentials_grant", "credentials_revoke",
          "user_enabled", "user_disabled", "login", "login_failed", "token_create", "token_revoke", "cleanup")
 ACTIONS = AUDIT + ("run_started", "run_finished", "run_blocked", "run_failed", "run_cancelled",
@@ -208,6 +208,8 @@ def record(action, **fields):
 
 def rows(group, filters):
     # Snapshot names only. Never hold the writer lock during a filtered scan.
+    filters = filters.copy()
+    zone = filters.pop("tz", None)
     needles = [json.dumps(v).encode() for k, v in filters.items() if v and k != "date"]
     with directory(False, lock=False) as fd:
         for name, size, _ in reversed(group):
@@ -228,7 +230,13 @@ def rows(group, filters):
                     continue
                 if not isinstance(row, dict) or not isinstance(row.get("time"), str):
                     continue
-                if all(not v or (row["time"][:10] == v if k == "date" else row.get(k) == v)
+                day = row["time"][:10]
+                if zone:
+                    try:
+                        day = datetime.fromisoformat(row["time"]).astimezone(zone).date().isoformat()
+                    except (ValueError, OverflowError):
+                        continue
+                if all(not v or (day == v if k == "date" else row.get(k) == v)
                        for k, v in filters.items()):
                     if row.get("action") == "login_failed" and re.fullmatch(r"[0-9]{12}", str(row.get("attempts"))):
                         row["attempts"] = int(row["attempts"])

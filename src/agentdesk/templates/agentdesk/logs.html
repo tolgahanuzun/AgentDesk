@@ -1,5 +1,5 @@
 {% load i18n %}
-<section class="hero"><div><div class="eyebrow">AGENTDESK · UTC</div>
+<section class="hero"><div><div class="eyebrow">AGENTDESK · <span id="log-zone">UTC</span></div>
 <h1>{% translate 'System logs' %}</h1></div>
 <form method="post">{% csrf_token %}
 <button class="button" name="mode" value="dry">{% translate 'Preview' %}</button>
@@ -11,10 +11,10 @@
 <div>{% translate 'Storage used' %}<strong>{{ stats.used|filesizeformat }}</strong></div>
 <div>{% translate 'Log budget' %}<strong>{{ stats.budget|filesizeformat }}</strong></div>
 <div>{% translate 'Free disk space' %}<strong>{{ stats.free|filesizeformat }}</strong></div>
-<div>{% translate 'Last cleanup (UTC)' %}<strong>{{ last|slice:":19"|default:"—" }}</strong></div>
+<div>{% translate 'Last cleanup' %}<strong><time datetime="{{ last|default:'' }}">{{ last|slice:":19"|default:"—" }}</time></strong></div>
 </div>
 <form class="log-grid log-box">
-<label>{% translate 'Date (UTC)' %}<input type="date" name="date" value="{{ filters.date }}"></label>
+<label>{% translate 'Date' %}<input type="hidden" name="tz" id="log-timezone"><input type="date" name="date" value="{{ filters.date }}"></label>
 <label>{% translate 'Level' %}<select name="level"><option value="">{% translate 'All' %}</option>
 <option {% if filters.level == 'INFO' %}selected{% endif %}>INFO</option>
 <option {% if filters.level == 'WARN' %}selected{% endif %}>WARN</option>
@@ -28,9 +28,9 @@
 <label>{% translate 'Agent' %}<input name="agent" maxlength="48" value="{{ filters.agent }}"></label>
 <label>{% translate 'Project' %}<input name="project" maxlength="48" value="{{ filters.project }}"></label>
 <div><button class="button primary">{% translate 'Filter' %}</button> <a href="/logs/">{% translate 'Reset' %}</a></div></form>
-<div class="log-box log-list"><table><thead><tr><th>{% translate 'Time (UTC)' %}</th><th>{% translate 'Level' %}</th><th>{% translate 'Source' %}</th><th>{% translate 'Action and details' %}</th><th>{% translate 'User / Agent' %}</th><th>{% translate 'Project' %}</th></tr></thead>
+<div class="log-box log-list"><table><thead><tr><th>{% translate 'Time' %}</th><th>{% translate 'Level' %}</th><th>{% translate 'Source' %}</th><th>{% translate 'Action and details' %}</th><th>{% translate 'User / Agent' %}</th><th>{% translate 'Project' %}</th></tr></thead>
 <tbody>{% for row in rows %}<tr>
-<td>{{ row.time|slice:":10" }} {{ row.time|slice:"11:19" }}</td><td><b class="log-{{ row.level }}">{{ row.level }}</b></td>
+<td><time datetime="{{ row.time }}">{{ row.time }}</time></td><td><b class="log-{{ row.level }}">{{ row.level }}</b></td>
 <td>{{ row.source }}</td><td><details><summary>{{ row.action }}</summary>
 <div>{{ row.time }}<br>{% translate 'Task' %} #{{ row.task|default:"—" }}<br>{% translate 'User' %} #{{ row.user|default:"—" }}<br>{% translate 'Agent' %} {{ row.agent|default:"—" }}<br>{% translate 'Project' %} {{ row.project|default:"—" }}
 {% if row.subject %}<br>{% translate 'Affected user' %} #{{ row.subject }}{% endif %}

@@ -8,6 +8,7 @@ import subprocess
 import threading
 import time
 import tempfile
+import zipfile
 from pathlib import Path
 
 from .client import get_profiles, ClientError
@@ -20,21 +21,32 @@ class Blocked(Exception):
     pass
 
 
-def command(profile):
+def is_windows(windows=None):
+    return os.name == "nt" if windows is None else bool(windows)
+
+
+def command(profile, windows=None):
+    win = is_windows(windows)
     exe = Path(profile["executable"])
     tool, model, effort = (profile[k] for k in ("tool", "model", "effort"))
     if (not exe.is_absolute() or not exe.is_file() or not os.access(exe, os.X_OK)
-            or (os.name == "nt" and exe.suffix.lower() != ".exe")
+            or (win and exe.suffix.lower() != ".exe")
             or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,119}", model)):
         raise Blocked
     args = [str(exe)]
     if tool == "codex" and effort in ("low", "medium", "high", "xhigh"):
-        return args + ["exec", "--ephemeral", "--json", "--sandbox", "workspace-write",
-                       "-m", model, "-c", f'model_reasoning_effort="{effort}"', "-"]
+        cmd = args + ["--ask-for-approval", "never", "exec", "--ephemeral", "--json",
+                      "--sandbox", "workspace-write", "-m", model,
+                      "-c", f'model_reasoning_effort="{effort}"']
+        if win:
+            cmd += ["-c", 'windows.sandbox="unelevated"']
+        return cmd + ["-"]
     if tool == "omp" and re.fullmatch(r"[\w.-]+/[\w.:-]+", model) and effort in (
             "low", "medium", "high", "xhigh", "max", "persistent"):
+        # Temporary Windows setting until OMP supports non-interactive scoped approval.
+        approval = "yolo" if win else "always-ask"
         return args + ["--print", "--no-session", "--mode", "text", "--model", model,
-                       "--thinking", effort, "--approval-mode", "always-ask"]
+                       "--thinking", effort, "--approval-mode", approval]
     if tool == "antigravity" and effort == "default":
         return args + ["-p", "Complete the task supplied on stdin.", "--model", model,
                        "--output-format", "json"]
@@ -50,15 +62,42 @@ def environment():
             if not k.upper().startswith("AGENTDESK_") and k.upper() not in hidden}
 
 
-def probe(profile):
+def console_options(windows=None):
+    if not is_windows(windows):
+        return {}
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = subprocess.SW_HIDE
+    return {"startupinfo": startup, "creationflags": subprocess.CREATE_NO_WINDOW}
+
+
+def probe(profile, windows=None):
     try:
-        argv = command(profile)
-        base = argv[:2] if profile["tool"] == "codex" else argv[:1]
-        help_text = subprocess.check_output(base+["--help"], timeout=10, env=environment(),
+        argv = command(profile, windows=windows)
+        opts = console_options(windows=windows)
+        env = environment()
+        if profile["tool"] == "codex" and "exec" in argv:
+            idx = argv.index("exec")
+            top_help = subprocess.check_output([argv[0], "--help"], timeout=10, **opts, env=env,
+                                               stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+            exec_help = subprocess.check_output([argv[0], "exec", "--help"], timeout=10, **opts, env=env,
+                                                stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+            return (all(x.encode() in top_help for x in argv[1:idx] if x.startswith("--"))
+                    and all(x.encode() in exec_help for x in argv[idx+1:] if x.startswith("--")))
+        help_text = subprocess.check_output(argv[:1]+["--help"], timeout=10, **opts, env=env,
                                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         return all(x.encode() in help_text for x in argv if x.startswith("--"))
     except (Blocked, OSError, subprocess.SubprocessError):
         return False
+
+
+def verify_zip_file(path):
+    try:
+        with zipfile.ZipFile(path, "r") as archive:
+            if not archive.namelist() or archive.testzip() is not None:
+                raise Blocked
+    except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile):
+        raise Blocked from None
 
 
 def outputs(root, names):
@@ -104,11 +143,18 @@ def parse_result(tool, raw, required):
         raise Blocked from None
 
 
-def terminate(process):
-    if os.name == "nt":
+def terminate(process, windows=None):
+    if is_windows(windows):
         if process.poll() is None:
-            subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/taskkill.exe"), "/PID", str(process.pid), "/T", "/F"], check=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            cmd = [str(Path(os.environ["SystemRoot"]) / "System32/taskkill.exe"),
+                   "/PID", str(process.pid), "/T", "/F"]
+            res = subprocess.run(cmd, check=False, **console_options(windows=True),
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if res.returncode and process.poll() is None:
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    raise subprocess.CalledProcessError(res.returncode, cmd) from None
     else:
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -144,20 +190,43 @@ def execute(profile, root, task, required, heartbeat, stop):
             prompt_path.unlink(missing_ok=True)
 
 
+def stage(tool, line):
+    if tool == "codex":
+        try:
+            event = json.loads(line)
+            if event.get("type") in ("item.started", "item.completed"):
+                kind = event["item"]["type"]
+                if kind in ("command_execution", "file_change", "agent_message"):
+                    return kind
+        except (ValueError, KeyError, AttributeError, TypeError, RecursionError):
+            pass
+    return "output"
+
+
 def supervise(argv, root, profile, prompt, required, before, heartbeat, stop):
-    proc = subprocess.Popen(argv, cwd=root, shell=False, env=environment(),
+    proc = subprocess.Popen(argv, cwd=root, shell=False, **console_options(), env=environment(),
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             start_new_session=os.name != "nt")
     output = bytearray()
     overflow = threading.Event()
 
+    latest = None
+
     def drain():
+        nonlocal latest
+        offset = 0
         with proc.stdout:
-            while chunk := proc.stdout.read(65536):
+            while chunk := proc.stdout.read1(65536):
                 if len(output)+len(chunk) > 4*1024*1024:
                     overflow.set()
                     break
                 output.extend(chunk)
+                if profile["tool"] != "codex":
+                    latest = ("output", time.monotonic())
+                    continue
+                while (end := output.find(b"\n", offset)) >= 0:
+                    latest = (stage("codex", output[offset:end]), time.monotonic())
+                    offset = end + 1
 
     def feed():
         try:
@@ -169,13 +238,21 @@ def supervise(argv, root, profile, prompt, required, before, heartbeat, stop):
     reader = threading.Thread(target=drain, daemon=True)
     reader.start()
     threading.Thread(target=feed, daemon=True).start()
+    sent = None
+    next_update = time.monotonic() + 600
     deadline = time.monotonic()+HEARTBEAT_SECONDS
     try:
         while proc.poll() is None:
             if stop.wait(.25) or overflow.is_set():
                 raise Blocked
             if time.monotonic() >= deadline:
-                heartbeat()
+                now = time.monotonic()
+                update = latest
+                if update and update != sent and now >= next_update:
+                    heartbeat({"activity": update[0], "age": int(now - update[1])})
+                    sent, next_update = update, now + 600
+                else:
+                    heartbeat()
                 deadline = time.monotonic()+HEARTBEAT_SECONDS
     finally:
         try:
@@ -193,4 +270,7 @@ def supervise(argv, root, profile, prompt, required, before, heartbeat, stop):
         after = outputs(root, required)
         if any(not info or not info[1] or before[name] == info for name, info in after.items()):
             raise Blocked
+        for name in required:
+            if name.lower().endswith(".zip"):
+                verify_zip_file(root / name)
     return state, report

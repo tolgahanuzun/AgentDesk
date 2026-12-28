@@ -4,6 +4,8 @@ from django.urls import path
 from . import views as v
 
 urlpatterns = [
+    path("archives/", v.panel, {"section": "archives"}),
+    path("api/v1/tasks/<int:pk>/archive/", v.archive),
     path("review/", v.panel, {"section": "review"}),
     path("review/<int:pk>/", v.panel, {"section": "review"}),
     path("projects/<slug:project>/settings/", v.panel, {"section": "settings"}),

@@ -191,11 +191,18 @@ def out_token(t):
     return {"id": str(t.id), "label": t.label, "created": t.created, "expires": t.expires, "revoked": t.revoked, "used": t.used}
 
 
-def out_agent(a, human_view=False):
+def out_agent(a, human_view=False, grants=None):
     d = {"account": a.account, "name": a.name, "tool": a.tool, "model": a.model, "effort": a.effort, "machine": a.machine}
     if human_view:
-        d.update(owner=a.owner.username, enabled=a.enabled, projects=[p.pk for p in permitted_projects(a)],
-                 tokens=[out_token(t) for t in a.tokens.order_by("-created")[:50]])
+        if grants is None:
+            projects = [p.pk for p in permitted_projects(a)]
+            tokens = a.tokens.order_by("-created")[:50]
+        else:
+            projects = [p.pk for p in a.projects.all() if a.enabled and a.owner.is_active
+                        and (a.owner.is_superuser or (a.owner_id, p.pk) in grants)]
+            tokens = a.latest_tokens
+        d.update(owner=a.owner.username, enabled=a.enabled, projects=projects,
+                 tokens=[out_token(t) for t in tokens])
     return d
 
 
@@ -233,10 +240,18 @@ def state(request):
     projects = permitted_projects(user)
     roles = dict(Membership.objects.filter(user=user).values_list("project_id","role"))
     manage = policy.credentials(user)
+    agents = []
+    if manage:
+        profiles = managed_agents(user).prefetch_related(
+            "projects", Prefetch("tokens", queryset=AgentToken.objects.order_by("-created")[:50],
+                                 to_attr="latest_tokens"))
+        grants = set(Membership.objects.filter(user_id__in=profiles.values("owner_id"),
+                     role__in=policy.OPERATORS).values_list("user_id", "project_id"))
+        agents = [out_agent(a, True, grants) for a in profiles]
     return JsonResponse({
         "user": {"name": user.username, "admin": user.is_superuser, "manage_agents": manage},
         "projects": [project_info(p, Role.ADMIN if user.is_superuser else roles[p.pk]) for p in projects.order_by("name") if user.is_superuser or p.pk in roles],
-        "agents": [out_agent(a, True) for a in managed_agents(user)] if manage else [],
+        "agents": agents,
         "presets": PSET if manage else [],
         "efforts": EFFORT,
         "tools": Agent.Tool.choices,
@@ -530,7 +545,7 @@ def token_action(request, account, token_id=None):
 def human_tasks(request):
     project_id = request.GET.get("project")
     if request.method == "GET":
-        query = task_query(request.user)
+        query = task_query(request.user).filter(archived_at__isnull=True)
         if project_id:
             if not permitted_projects(request.user).filter(pk=project_id).exists():
                 return error(_("Project not found."), 404)
@@ -584,13 +599,15 @@ def human_task(request, pk):
 
 def review_data(t, detail=False):
     result = out_task(t, detail=detail)
+    if t.archived_at:
+        result["archived_at"] = t.archived_at
     result.update(model=t.attempt_model, effort=t.attempt_effort, created=t.created)
     if detail:
         result.update(repo=t.project.repo,
                       history=[dict(attempt=h.attempt, action=h.action, note=h.note,
                                     user=h.reviewer.username, created=h.created, report=h.report)
                                for h in t.decisions.select_related("reviewer").order_by("-attempt")],
-                      runs=[dict(state=r.state, created=r.created, ended=r.ended, agent=r.agent_id,
+                      runs=[dict(activity=r.activity, activity_at=r.activity_at, state=r.state, created=r.created, ended=r.ended, agent=r.agent_id,
                                  model=r.snapshot.get("model"), effort=r.snapshot.get("effort"))
                             for r in t.runs.order_by("-created")])
         from .remote import decorate
@@ -601,7 +618,11 @@ def review_data(t, detail=False):
 @human
 @require_safe
 def review_queue(request):
-    tasks = task_query(request.user).order_by("-modified")
+    tasks = (task_query(request.user)
+             .filter(archived_at__isnull=request.GET.get("archived") != "1")
+             .select_related(None).select_related("agent")
+             .defer("description", "acceptance", "report", "review_note", "local_path", "evidence")
+             .order_by("-modified"))
     project = request.GET.get("project")
     if project:
         if not policy.can(request.user, project, Role.VIEWER):
@@ -877,6 +898,15 @@ def logs(request):
         return error(_("Access denied."), 403)
     filters = {k: request.GET.get(k, "")[:48] for k in
                ("date", "level", "source", "user", "agent", "project", "action")}
+    if filters["date"] and request.GET.get("tz"):
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
+        zone = request.GET["tz"]
+        if zone not in available_timezones():
+            return error(_("Invalid time zone."), 400)
+        try:
+            filters["tz"] = ZoneInfo(zone)
+        except (ZoneInfoNotFoundError, ValueError):
+            return error(_("Invalid time zone."), 400)
     number = request.GET.get("page", "")
     number = max(1, int(number)) if re.fullmatch("[0-9]{1,7}", number) else 1
     try:
@@ -897,3 +927,23 @@ def logs(request):
         "more": len(rows) > 25, "number": number, "filters": filters,
         "actions": journal.ACTIONS, "preview": request.method == "POST",
     })
+
+
+@human
+@require_POST
+@json_api
+def archive(request, pk):
+    task = task_query(request.user).filter(pk=pk).first()
+    if not task:
+        return error(_("Task not found."), 404)
+    if not policy.can(request.user, task.project_id, Role.OPERATOR):
+        return error(_("Access denied."), 403)
+    action = choose(payload(request), "action", {"archive", "restore"})
+    archive_now = action == "archive"
+    changed = Task.objects.filter(pk=pk, state=Task.State.DONE, remote__isnull=True,
+                                  archived_at__isnull=archive_now).update(
+        archived_at=timezone.now() if archive_now else None, keep_active=not archive_now)
+    if not changed:
+        return error(_("Task unavailable."), 409)
+    record(action, user=request.user.pk, project=task.project_id, task=pk)
+    return JsonResponse({"ok": True})
