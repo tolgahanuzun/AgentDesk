@@ -4,6 +4,13 @@ from django.urls import path
 from . import views as v
 
 urlpatterns = [
+    path("review/", v.panel, {"section": "review"}),
+    path("review/<int:pk>/", v.panel, {"section": "review"}),
+    path("projects/<slug:project>/settings/", v.panel, {"section": "settings"}),
+    path("api/v1/review/", v.review_queue),
+    path("api/v1/members/<int:pk>/", v.update_user),
+    path("api/v1/projects/<slug:project>/settings/", v.project_settings),
+    path("api/v1/tasks/<int:pk>/edit/", v.edit_task),
     path("api/v1/machines/", remote.machines),
     path("api/v1/tasks/<int:pk>/run/", remote.control),
     path("api/v1/worker/poll/", remote.worker, {"action": "poll"}),

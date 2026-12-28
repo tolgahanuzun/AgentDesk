@@ -33,6 +33,7 @@
 <td>{{ row.time|slice:":10" }} {{ row.time|slice:"11:19" }}</td><td><b class="log-{{ row.level }}">{{ row.level }}</b></td>
 <td>{{ row.source }}</td><td><details><summary>{{ row.action }}</summary>
 <div>{{ row.time }}<br>{% translate 'Task' %} #{{ row.task|default:"—" }}<br>{% translate 'User' %} #{{ row.user|default:"—" }}<br>{% translate 'Agent' %} {{ row.agent|default:"—" }}<br>{% translate 'Project' %} {{ row.project|default:"—" }}
+{% if row.subject %}<br>{% translate 'Affected user' %} #{{ row.subject }}{% endif %}
 {% if row.attempts %}<br>{% translate 'Failed attempts this minute' %} · {{ row.attempts }}{% endif %}
 {% if row.removed != None %}<br>{% translate 'Files deleted' %} {{ row.removed }} · {{ row.bytes|filesizeformat }}{% endif %}</div></details></td>
 <td data-label="{% translate 'Account' %}">{% if row.user %}#{{ row.user }} {% endif %}{{ row.agent|default:"—" }}</td><td data-label="{% translate 'Project' %}">{{ row.project|default:"—" }}</td>

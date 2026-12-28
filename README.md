@@ -145,3 +145,27 @@ export AGENTDESK_DATA_DIR="$(mktemp -d)"
 export AGENTDESK_TEST_DB="$AGENTDESK_DATA_DIR/test.sqlite3"
 python -m agentdesk.manage test tests --noinput
 ```
+
+## Project access and review
+
+Back up the database and artifacts together. Install the updated source package in the existing server environment, run `agentdesk-server migrate` and restart the application. Refresh existing browser tabs. No client or worker reconfiguration is required.
+
+Migration 0003 preserves existing memberships as Operators with their prior ability to manage their own credentials. It creates no project administrators or superusers. New accounts start without project or credential access. Use **Users → Project permissions** to grant a role per project. Assign a second active project administrator before removing, demoting or deactivating the last one.
+
+| Role | Access |
+| --- | --- |
+| Viewer | Read project tasks, submissions and authorized downloads |
+| Reviewer | Viewer actions plus approval or changes with a reason |
+| Operator | Reviewer actions plus task creation, queued edits, assignment, dispatch, stop and valid recovery |
+| Project Admin | Operator actions plus project settings, members, roles and eligible agents |
+| Superuser | All projects, global users, credential permissions and system logs |
+
+Only a superuser can enable **Allow credentials**. This separate permission requires at least one Operator or Project Admin membership. Revoking it invalidates existing machine and agent keys. Agent project access requires both an explicit grant and an eligible owner. A downgrade below Operator removes the owner's grants for that project. Pending dispatches are cancelled and running work is fenced until safe recovery. Existing workspace locks and the machine-owner or superuser release restriction still apply.
+
+For a review-only account, create a user with a strong unique password, assign Reviewer on the intended project and leave credentials disabled. The **Review workspace** at `/review/` filters to submissions by default. Open `/review/<task-id>/` to inspect the report, acceptance criteria, worker history and attachments. Downloads remain opaque files. Review archives in an isolated environment. The application never extracts them. New attempts capture model and effort at claim time. Older attempts without trustworthy metadata show a blank value.
+
+The human review endpoint accepts `action`, numeric `attempt` and `note`. Send the attempt displayed when the page loaded for approve, changes and recover. On HTTP 409, reload and inspect the current submission before retrying. Decisions retain the reviewer, timestamp, note and submitted report. The audit journal records identifiers and action names only.
+
+Open **Project settings** from the project board to edit the overview, grant a role by username or adjust agent access. Slugs are immutable. Project administrators cannot browse the global user directory or modify their own role.
+
+See the [verification report and screenshots](qa/review.md).

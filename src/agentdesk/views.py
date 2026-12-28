@@ -1,5 +1,7 @@
 from .journal import record
 import json
+import os
+import stat
 import re
 import secrets
 import tempfile
@@ -21,7 +23,9 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .models import Agent, Artifact, LoginLimit, Membership, Project, Task
+from . import policy
+from .policy import Role
+from .models import CredentialAccess, Machine, Run, ReviewDecision, AgentToken, Agent, Artifact, LoginLimit, Membership, Project, Task
 from .security import agent_only, digest, error, human, permitted_projects
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
@@ -79,12 +83,18 @@ def sign_out(request):
 
 @human
 @require_safe
-def panel(request, project=None, section="board"):
+def panel(request, project=None, section="board", pk=None):
+    if pk is not None and not task_query(request.user).filter(pk=pk).exists():
+        return error(_("Task not found."), 404)
+    if section == "settings" and not policy.can(request.user, project, Role.ADMIN):
+        return error(_("Access denied."), 403)
+    if section == "agents" and not policy.credentials(request.user):
+        return error(_("Access denied."), 403)
     if project is not None and not permitted_projects(request.user).filter(pk=project).exists():
         return error(_("Project not found."), 404)
     if section == "members" and not request.user.is_superuser:
         return error(_("Access denied."), 403)
-    return render(request, "agentdesk/panel.html", {"active_project": project or "", "section": section})
+    return render(request, "agentdesk/panel.html", {"active_project": project or pk or "", "section": section})
 
 
 @require_safe
@@ -173,6 +183,10 @@ def out_project(p):
     return {"slug": p.slug, "name": p.name, "description": p.description, "repo": p.repo}
 
 
+def project_info(p, role):
+    return out_project(p) | policy.capabilities(role)
+
+
 def out_token(t):
     return {"id": str(t.id), "label": t.label, "created": t.created, "expires": t.expires, "revoked": t.revoked, "used": t.used}
 
@@ -196,7 +210,7 @@ def out_task(t, *, detail=False, claim=False):
     if detail:
         result.update(description=t.description, acceptance=t.acceptance, report=t.report, evidence=t.evidence,
                       local_path=t.local_path, review_note=t.review_note,
-                      artifacts=[{"id": str(a.id), "name": a.name, "size": a.size, "attempt": a.attempt} for a in t.artifacts.order_by("created")],
+                      artifacts=[{"id": str(a.id), "name": a.name, "size": a.size, "attempt": a.attempt, "agent": a.agent_id, "created": a.created} for a in t.artifacts.order_by("created")],
                       prerequisites=[p.id for p in t.prerequisites.all()])
     if claim:
         result["lease"] = str(t.lease)
@@ -217,11 +231,13 @@ def managed_agents(user):
 def state(request):
     user = request.user
     projects = permitted_projects(user)
+    roles = dict(Membership.objects.filter(user=user).values_list("project_id","role"))
+    manage = policy.credentials(user)
     return JsonResponse({
-        "user": {"name": user.username, "admin": user.is_superuser},
-        "projects": [out_project(p) for p in projects.order_by("name")],
-        "agents": [out_agent(a, True) for a in managed_agents(user)],
-        "presets": PSET,
+        "user": {"name": user.username, "admin": user.is_superuser, "manage_agents": manage},
+        "projects": [project_info(p, Role.ADMIN if user.is_superuser else roles[p.pk]) for p in projects.order_by("name") if user.is_superuser or p.pk in roles],
+        "agents": [out_agent(a, True) for a in managed_agents(user)] if manage else [],
+        "presets": PSET if manage else [],
         "efforts": EFFORT,
         "tools": Agent.Tool.choices,
     })
@@ -232,8 +248,10 @@ def state(request):
 def human_agents_for_project(request, project):
     if not permitted_projects(request.user).filter(pk=project).exists():
         return error(_("Project not found."), 404)
+    if not policy.can(request.user, project, Role.OPERATOR):
+        return error(_("Access denied."), 403)
     agents = Agent.objects.filter(projects__pk=project, enabled=True, owner__is_active=True).filter(
-        Q(owner__is_superuser=True) | Q(owner__membership__project_id=project)).distinct()
+        Q(owner__is_superuser=True) | Q(owner__membership__project_id=project, owner__membership__role__in=policy.OPERATORS)).distinct()
     return JsonResponse({"agents": [out_agent(a) for a in agents.order_by("name")]})
 
 
@@ -256,11 +274,13 @@ def members(request):
     if not request.user.is_superuser:
         return error(_("Administrator access required."), 403)
     if request.method == "GET":
-        users = USER.objects.filter(is_active=True).order_by("username").prefetch_related(
-            Prefetch("membership_set", queryset=Membership.objects.only("user_id", "project_id"))
+        users = USER.objects.select_related("credentialaccess").order_by("username").prefetch_related(
+            Prefetch("membership_set", queryset=Membership.objects.only("user_id", "project_id", "role"))
         )
         return JsonResponse({"members": [
-            {"id": u.pk, "name": u.username, "admin": u.is_superuser, "projects": [
+            {"id": u.pk, "name": u.username, "admin": u.is_superuser, "active": u.is_active,
+             "roles": {m.project_id:m.role for m in u.membership_set.all()},
+             "credentials": hasattr(u, "credentialaccess"), "projects": [
                 membership.project_id for membership in u.membership_set.all()
             ]}
             for u in users
@@ -281,28 +301,149 @@ def members(request):
     return JsonResponse({"id": user.pk, "name": username}, status=201)
 
 
+def audit(action, user, subject=None, project=None, task=None):
+    transaction.on_commit(lambda: record(action, user=user.pk, subject=subject, project=project, task=task))
+
+
+def last_admin(project, user):
+    admins = Membership.objects.filter(project_id=project, role=Role.ADMIN, user__is_active=True)
+    return admins.filter(user=user).exists() and not admins.exclude(user=user).exists()
+
+
+def withdraw(user, project=None):
+    """Cancel unclaimed requests and fence running work until safe recovery."""
+    from .remote import terminate
+    runs = Run.objects.filter(Q(requester=user) | Q(agent__owner=user), state__in=["requested","running"])
+    if project:
+        runs = runs.filter(task__project_id=project)
+    for task in Task.objects.select_for_update().filter(remote__in=runs.values("pk")).order_by("pk"):
+        run = Run.objects.get(pk=task.remote)
+        run.task = task
+        if run.state == "requested":
+            terminate(run, "cancelled", "")
+        else:
+            run.stopping = True
+            run.save(update_fields=["stopping"])
+
+
 @human
 @require_POST
 @json_api
+@transaction.atomic
+def update_user(request, pk):
+    if not request.user.is_superuser or pk == request.user.pk:
+        return error(_("Access denied."), 403)
+    data = payload(request)
+    u = USER.objects.select_for_update().filter(pk=pk, is_superuser=False).first()
+    if not u:
+        return error(_("Access denied."), 403)
+    if set(data) == {"password"}:
+        password = data["password"]
+        if not isinstance(password, str) or len(password) > 1024:
+            raise InputError(_("Invalid username or password format."))
+        try:
+            validate_password(password, u)
+        except ValidationError as exc:
+            raise InputError(" ".join(exc.messages)) from None
+        u.set_password(password)
+        u.save(update_fields=["password"])
+    elif set(data) == {"active"} and type(data["active"]) is bool:
+        if not data["active"]:
+            managed = Membership.objects.filter(user=u, role=Role.ADMIN).values("project_id")
+            for project in Project.objects.select_for_update().filter(pk__in=managed).order_by("pk"):
+                if last_admin(project.pk, u):
+                    return error(_("Assign another project admin first."), 409)
+            withdraw(u)
+        u.is_active = data["active"]
+        u.save(update_fields=["is_active"])
+        audit("user_enabled" if u.is_active else "user_disabled", request.user, pk)
+    elif set(data) == {"credentials"} and type(data["credentials"]) is bool:
+        if data["credentials"]:
+            CredentialAccess.objects.get_or_create(user=u)
+        else:
+            CredentialAccess.objects.filter(user=u).delete()
+            AgentToken.objects.filter(agent__owner=u, revoked=None).update(revoked=timezone.now())
+            Machine.objects.filter(owner=u).update(token_hash=None, seen=None, capabilities={})
+            withdraw(u)
+        audit("credentials_grant" if data["credentials"] else "credentials_revoke", request.user, pk)
+    else:
+        raise InputError(_("Invalid request."))
+    return JsonResponse({"ok": True})
+
+
+@human
+@require_POST
+@json_api
+@transaction.atomic
 def membership(request, project):
-    if not request.user.is_superuser:
-        return error(_("Administrator access required."), 403)
+    if not policy.can(request.user, project, Role.ADMIN):
+        return error(_("Access denied."), 403)
     d = payload(request)
     uid = d.get("user")
-    if type(uid) is not int or uid < 1:
-        raise InputError(_("Select a valid user."))
-    u = USER.objects.filter(is_active=True, pk=uid).first()
-    if not u or not Project.objects.filter(pk=project).exists():
-        return error(_("User or project not found."), 404)
+    users = USER.objects.select_for_update().filter(is_superuser=False)
+    u = (users.filter(pk=uid).first() if type(uid) is int and 0 < uid < 2**63
+         else users.filter(username=field(d, "username", 80, True)).first())
+    if not u or u == request.user:
+        return error(_("Access denied."), 403)
+    Project.objects.select_for_update().get(pk=project)
+    if not policy.can(request.user, project, Role.ADMIN):
+        return error(_("Access denied."), 403)
     action = choose(d, "action", {"grant", "revoke"})
-    if action == "grant":
-        Membership.objects.get_or_create(project_id=project, user=u)
+    role = choose(d, "role", Role.values, Role.VIEWER) if action == "grant" else None
+    if role != Role.ADMIN and last_admin(project, u):
+        return error(_("Assign another project admin first."), 409)
+    if role:
+        Membership.objects.update_or_create(project_id=project, user=u, defaults={"role": role})
     else:
-        with transaction.atomic():
-            Membership.objects.filter(project_id=project, user=u).delete()
-            # A later regrant must not implicitly re-enable old agent grants.
-            if not u.is_superuser:
-                Agent.projects.through.objects.filter(project_id=project, agent__owner=u).delete()
+        Membership.objects.filter(project_id=project, user=u).delete()
+    if role not in policy.OPERATORS:
+        Agent.projects.through.objects.filter(project_id=project, agent__owner=u).delete()
+        withdraw(u, project)
+    audit("member_"+(role or "removed"), request.user, u.pk, project)
+    return JsonResponse({"ok": True})
+
+
+@human
+@require_http_methods(["GET", "POST"])
+@json_api
+def project_settings(request, project):
+    p = policy.projects(request.user, Role.ADMIN).filter(pk=project).first()
+    if not p:
+        return error(_("Access denied."), 403)
+    # Only profiles already assigned or owned by this project's operators.
+    owners = p.memberships.filter(role__in=policy.OPERATORS).values("user_id")
+    assigned = p.agents.values("pk")
+    agents = Agent.objects.filter(Q(pk__in=assigned) | Q(owner__in=owners) | Q(owner=request.user),
+                                  owner__is_active=True).select_related("worker")
+    if request.method == "GET":
+        granted = set(p.agents.values_list("pk", flat=True))
+        now = timezone.now()
+        return JsonResponse({
+            "project": project_info(p, Role.ADMIN),
+            "members": [dict(id=m.user_id, name=m.user.username, role=m.role)
+                        for m in p.memberships.select_related("user").order_by("user__username")],
+            "agents": [dict(account=a.pk, name=a.name, allowed=a.pk in granted,
+                            online=bool(a.worker and a.worker.enabled and a.worker.token_hash and a.worker.seen
+                                        and now-a.worker.seen < timedelta(seconds=2*a.worker.interval+30)))
+                       for a in agents.order_by("name")]})
+    d = payload(request)
+    if "slug" in d:
+        raise InputError(_("Invalid request."))
+    if "agent" in d:
+        agent = agents.filter(pk=slug(d, "agent")).first()
+        if not agent or type(d.get("allowed")) is not bool:
+            return error(_("Access denied."), 403)
+        if d["allowed"]:
+            if not policy.can(agent.owner, project, Role.OPERATOR):
+                return error(_("Access denied."), 403)
+            agent.projects.add(p)
+        else:
+            agent.projects.remove(p)
+    else:
+        p.name = field(d, "name", 80, True)
+        p.description = field(d, "description", 1500)
+        p.repo = link(d, "repo", 500)
+        p.save(update_fields=["name","description","repo"])
     return JsonResponse({"ok": True})
 
 
@@ -310,6 +451,8 @@ def membership(request, project):
 @require_POST
 @json_api
 def save_agent(request, account=None):
+    if not policy.credentials(request.user):
+        return error(_("Access denied."), 403)
     d = payload(request)
     a = managed_agents(request.user).filter(pk=account).first() if account else None
     if account and not a:
@@ -326,7 +469,7 @@ def save_agent(request, account=None):
     project_ids = seq(d, "projects")
     if any(not isinstance(p, str) or not SLUG.fullmatch(p) for p in project_ids):
         raise InputError(_("Invalid project slug."))
-    allowed_projects = list(permitted_projects(owner).filter(pk__in=project_ids).values_list("pk", flat=True))
+    allowed_projects = list(policy.projects(owner, Role.OPERATOR).filter(pk__in=project_ids).values_list("pk", flat=True))
     if set(project_ids) != set(allowed_projects):
         return error(_("The owner must have access to every assigned project."), 403)
     name = field(d, "name", 80, True)
@@ -356,6 +499,8 @@ def save_agent(request, account=None):
 @require_POST
 @json_api
 def token_action(request, account, token_id=None):
+    if not policy.credentials(request.user):
+        return error(_("Access denied."), 403)
     a = managed_agents(request.user).filter(pk=account).first()
     if not a:
         return error(_("Agent not found."), 404)
@@ -396,13 +541,15 @@ def human_tasks(request):
         # Each lane has its own limit so done tasks never hide pending work.
         result = [out_task(t) for k in Task.State.values for t in sorted_tasks.filter(state=k)[:200]]
         from .remote import decorate
-        decorate(result)
+        decorate(result, request.user)
         return JsonResponse({"tasks": result, "counts": stats})
     d = payload(request)
     project_id = slug(d, "project")
     project = permitted_projects(request.user).filter(pk=project_id).first()
     if not project:
         return error(_("Project not found."), 404)
+    if not policy.can(request.user, project_id, Role.OPERATOR):
+        return error(_("Access denied."), 403)
     target_id = field(d, "target", 48)
     target = None
     if target_id:
@@ -432,7 +579,61 @@ def human_task(request, pk):
     t = task_query(request.user).filter(pk=pk).first()
     if not t:
         return error(_("Task not found."), 404)
-    return JsonResponse(out_task(t, detail=True))
+    return JsonResponse(review_data(t, True))
+
+
+def review_data(t, detail=False):
+    result = out_task(t, detail=detail)
+    result.update(model=t.attempt_model, effort=t.attempt_effort, created=t.created)
+    if detail:
+        result.update(repo=t.project.repo,
+                      history=[dict(attempt=h.attempt, action=h.action, note=h.note,
+                                    user=h.reviewer.username, created=h.created, report=h.report)
+                               for h in t.decisions.select_related("reviewer").order_by("-attempt")],
+                      runs=[dict(state=r.state, created=r.created, ended=r.ended, agent=r.agent_id,
+                                 model=r.snapshot.get("model"), effort=r.snapshot.get("effort"))
+                            for r in t.runs.order_by("-created")])
+        from .remote import decorate
+        decorate([result])
+    return result
+
+
+@human
+@require_safe
+def review_queue(request):
+    tasks = task_query(request.user).order_by("-modified")
+    project = request.GET.get("project")
+    if project:
+        if not policy.can(request.user, project, Role.VIEWER):
+            return error(_("Project not found."), 404)
+        tasks = tasks.filter(project_id=project)
+    return JsonResponse({"tasks": [review_data(t) for t in tasks]})
+
+
+@human
+@require_POST
+@json_api
+def edit_task(request, pk):
+    t = Task.objects.filter(pk=pk, project__in=policy.projects(request.user, Role.OPERATOR)).first()
+    if not t:
+        return error(_("Access denied."), 403)
+    d = payload(request)
+    if set(d) - {"target","title","description","branch","acceptance","priority"}:
+        raise InputError(_("Invalid request."))
+    target = field(d, "target", 48, default=t.target_id or "")
+    if target:
+        a = Agent.objects.filter(pk=target).first()
+        if not a or not permitted_projects(a).filter(pk=t.project_id).exists():
+            return error(_("Select an agent authorized for this project."), 400)
+    priority = d.get("priority", t.priority)
+    if type(priority) is not int or priority not in (1,2,3):
+        raise InputError(_("Priority must be 1, 2 or 3."))
+    fields = {k: field(d, k, size, k=="title", getattr(t,k))
+              for k,size in (("title",130),("description",10000),("branch",200),("acceptance",6000))}
+    if not Task.objects.filter(pk=pk, state="queued", remote=None).update(
+            **fields, target_id=target or None, priority=priority, modified=timezone.now()):
+        return error(_("The task state changed or the lease is still valid."), 409)
+    return JsonResponse({"ok": True})
 
 
 @human
@@ -442,18 +643,28 @@ def review(request, pk):
     t = task_query(request.user).filter(pk=pk).first()
     if not t:
         return error(_("Task not found."), 404)
-    if t.remote:
-        return error(_("Stop the remote run first."), 409)
     d = payload(request)
     action = choose(d, "action", {"approve", "changes", "recover"})
+    required = Role.OPERATOR if action == "recover" else Role.REVIEWER
+    if not policy.can(request.user, t.project_id, required):
+        return error(_("Access denied."), 403)
+    if t.remote or t.runs.filter(state__in=["requested", "running"]).exists():
+        return error(_("Stop the remote run first."), 409)
+    if type(d.get("attempt")) is not int or d["attempt"] != t.attempt:
+        return error(_("The submission changed. Reload before reviewing."), 409)
     note = field(d, "note", 5000, action == "changes")
     now = timezone.now()
     only_this = Task.objects.filter(pk=pk, remote__isnull=True, state=t.state, attempt=t.attempt)
     if action in {"approve", "changes"}:
         if t.state != Task.State.REVIEW:
             return error(_("This task is not awaiting review."), 409)
-        updated = only_this.update(state=Task.State.DONE if action == "approve" else Task.State.QUEUED,
-                                   review_note=note, modified=now, **({"agent_id": None} if action == "changes" else {}))
+        with transaction.atomic():
+            updated = only_this.update(state=Task.State.DONE if action == "approve" else Task.State.QUEUED,
+                                       review_note=note, modified=now,
+                                       **({"agent_id": None} if action == "changes" else {}))
+            if updated:
+                ReviewDecision.objects.create(task=t, reviewer=request.user, attempt=t.attempt,
+                                              action=action, note=note, report=t.report)
     else:
         if t.state == Task.State.RUNNING:
             only_this = only_this.filter(lease_until__lte=now)
@@ -463,6 +674,7 @@ def review(request, pk):
                                    review_note=note or t.review_note, modified=now)
     if not updated:
         return error(_("The task state changed or the lease is still valid."), 409)
+    audit("review_"+action, request.user, project=t.project_id, task=pk)
     if t.state == Task.State.RUNNING:
         record("lease_expired", user=request.user.pk, project=t.project_id, task=pk)
     t.refresh_from_db()
@@ -522,6 +734,7 @@ def claim(request, a):
         lease = uuid.uuid4()
         n = eligible(a).filter(pk=t.pk).update(state=Task.State.RUNNING, agent_id=a.pk, lease=lease,
                                               lease_until=now + timedelta(minutes=settings.LEASE_MINUTES),
+                                              attempt_model=a.model, attempt_effort=a.effort, report="", evidence="", local_path="",
                                               attempt=F("attempt") + 1, modified=now)
         if n:
             t.refresh_from_db()
@@ -642,9 +855,18 @@ def download(request, pk):
     if not item:
         return error(_("File not found."), 404)
     try:
-        return FileResponse((settings.BLOB_DIR / str(item.pk)).open("rb"), as_attachment=True,
+        directory = os.open(settings.BLOB_DIR, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fd = os.open(str(item.pk), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        finally:
+            os.close(directory)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != item.size:
+            os.close(fd)
+            return error(_("File not found."), 404)
+        return FileResponse(os.fdopen(fd, "rb"), as_attachment=True,
                             filename=item.name, content_type="application/octet-stream")
-    except FileNotFoundError:
+    except OSError:
         return error(_("File not found."), 404)
 
 

@@ -10,7 +10,7 @@ from django.db import close_old_connections
 from django.test import Client, TestCase, TransactionTestCase
 from django.utils import timezone
 
-from agentdesk.models import Agent, AgentToken, Artifact, Membership, Project, Task
+from agentdesk.models import CredentialAccess, Agent, AgentToken, Artifact, Membership, Project, Task
 from agentdesk.security import digest
 
 User = get_user_model()
@@ -38,10 +38,12 @@ class Fixture:
         cls.admin = User.objects.create_superuser(username="owner", password=PASSWORD)
         cls.alice = User.objects.create_user(username="alice", password=PASSWORD)
         cls.bob = User.objects.create_user(username="bob", password=PASSWORD)
+        for user in (cls.alice, cls.bob):
+            CredentialAccess.objects.create(user=user)
         cls.a = Project.objects.create(slug="timber", name="Timber Factory")
         cls.b = Project.objects.create(slug="hidden", name="Private")
-        Membership.objects.create(project=cls.a, user=cls.alice)
-        Membership.objects.create(project=cls.b, user=cls.bob)
+        Membership.objects.create(role="operator", project=cls.a, user=cls.alice)
+        Membership.objects.create(role="operator", project=cls.b, user=cls.bob)
         cls.agent = Agent.objects.create(account="codex-luna-low", owner=cls.alice, name="Codex Luna Low",
                                          tool="codex", model="gpt-6-luna", effort="low")
         cls.agent.projects.add(cls.a)
@@ -73,7 +75,7 @@ class HubTests(Fixture, TestCase):
         return self.agent_call("claim/",{"id":self.task.id}).json()["lease"]
 
     def test_queue_project_filter_applies_to_running_and_queued(self):
-        Membership.objects.create(project=self.b, user=self.alice)
+        Membership.objects.create(role="operator", project=self.b, user=self.alice)
         self.agent.projects.add(self.b)
         self.claim()
         result = self.agent_call("queue/?project=hidden").json()
@@ -187,21 +189,21 @@ class HubTests(Fixture, TestCase):
         result=self.agent_call(prefix+"submit/",{"lease":lease,"report":"Tests 17/17","evidence":"https://example.org/pr/20","local_path":"D:/deliveries/demo.zip"})
         self.assertEqual(result.json()["state"],"review")
         self.assertEqual(self.agent_call(prefix+"heartbeat/",{"lease":lease}).status_code,409)
-        reviewed=call(self.session,prefix+"review/",{"action":"changes","note":"Regression missing"})
+        reviewed=call(self.session,prefix+"review/",{"action":"changes","attempt":1,"note":"Regression missing"})
         self.assertEqual(reviewed.json()["state"],"queued")
         second=self.claim()
         self.assertNotEqual(lease,second)
         self.assertEqual(self.agent_call(prefix+"submit/",{"lease":lease,"report":"Stale worker"}).status_code,409)
         self.assertEqual(self.agent_call(prefix+"submit/",{"lease":second,"report":"Tests 18/18"}).status_code,200)
-        self.assertEqual(call(self.session,prefix+"review/",{"action":"approve"}).json()["state"],"done")
+        self.assertEqual(call(self.session,prefix+"review/",{"action":"approve","attempt":2}).json()["state"],"done")
 
     def test_expiration_and_explicit_recovery(self):
         lease=self.claim()
         prefix="tasks/"+str(self.task.id)+"/"
-        self.assertEqual(call(self.session,prefix+"review/",{"action":"recover"}).status_code,409)
+        self.assertEqual(call(self.session,prefix+"review/",{"action":"recover","attempt":1}).status_code,409)
         Task.objects.filter(pk=self.task.pk).update(lease_until=timezone.now()-timedelta(seconds=1))
         self.assertEqual(self.agent_call(prefix+"heartbeat/",{"lease":lease}).status_code,409)
-        self.assertEqual(call(self.session,prefix+"review/",{"action":"recover"}).json()["state"],"queued")
+        self.assertEqual(call(self.session,prefix+"review/",{"action":"recover","attempt":1}).json()["state"],"queued")
         self.assertNotEqual(lease,self.claim())
 
     def test_artifact_upload_download_is_bounded_and_scoped(self):

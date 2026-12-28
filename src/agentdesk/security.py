@@ -7,7 +7,8 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
-from .models import AgentToken, Membership, Project
+from .models import AgentToken, Project
+from . import policy
 
 TOKEN = re.compile(r"^ad_[A-Za-z0-9_-]{43}$")
 
@@ -55,10 +56,11 @@ def digest(token):
 
 
 def permitted_projects(viewer):
-    if hasattr(viewer, "account"):  # service principal; a grant alone is never enough
-        queryset = Project.objects.filter(agents=viewer)
-        return queryset if viewer.owner.is_superuser else queryset.filter(memberships__user=viewer.owner)
-    return Project.objects.all() if viewer.is_superuser else Project.objects.filter(memberships__user=viewer)
+    if hasattr(viewer, "account"):
+        if not viewer.enabled:
+            return Project.objects.none()
+        return policy.projects(viewer.owner, policy.Role.OPERATOR).filter(agents=viewer)
+    return policy.projects(viewer)
 
 
 def authenticate_agent(request):

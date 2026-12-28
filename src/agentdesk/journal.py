@@ -13,7 +13,9 @@ from itertools import islice
 
 from django.conf import settings
 
-AUDIT = ("login", "login_failed", "token_create", "token_revoke", "cleanup")
+AUDIT = ("member_viewer", "member_reviewer", "member_operator", "member_admin", "member_removed",
+         "review_approve", "review_changes", "review_recover", "credentials_grant", "credentials_revoke",
+         "user_enabled", "user_disabled", "login", "login_failed", "token_create", "token_revoke", "cleanup")
 ACTIONS = AUDIT + ("run_started", "run_finished", "run_blocked", "run_failed", "run_cancelled",
                    "claim", "lease", "lease_denied", "lease_expired", "heartbeat",
                    "submit", "block", "upload", "server_error")
@@ -141,7 +143,7 @@ def increment_failures(fd, target, now):
         os.close(handle)
 
 
-def maintain(action="cleanup", *, user=None, agent=None, project=None, task=None, dry=False):
+def maintain(action="cleanup", *, user=None, agent=None, project=None, task=None, subject=None, dry=False):
     if action not in ACTIONS:
         raise ValueError("Unknown event")
     kind = "a" if action in AUDIT else "o"
@@ -176,6 +178,8 @@ def maintain(action="cleanup", *, user=None, agent=None, project=None, task=None
                    action=action, level=level, source="audit" if kind == "a" else "operation",
                    user=identifier(user), agent=identifier(agent), project=identifier(project),
                    task=task if type(task) is int and 0 < task < 2**63 else None)
+        if type(subject) is int:
+            row["subject"] = subject
         if action == "cleanup" or remove:
             row.update(removed=result["removed"], bytes=result["bytes"])
         if prefix == "f":
