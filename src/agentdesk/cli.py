@@ -14,6 +14,9 @@ def add_lease(p):
 
 
 def run(args):
+    if args.command == "worker":
+        from .worker import cli
+        return cli(args)
     if args.command == "profile":
         return get_profiles() if args.profile_command == "list" else save_profile(args.name, args.url, args.token_env)
     if args.command == "mcp":
@@ -55,6 +58,10 @@ def main(argv=None):
     p.add_argument("--profile", help="saved connection profile (or AGENTDESK_PROFILE)")
     p.add_argument("--version", action="version", version="0.1.0")
     sub = p.add_subparsers(dest="command", required=True)
+    worker = sub.add_parser("worker").add_subparsers(dest="operation", required=True)
+    worker.add_parser("configure").add_argument("file")
+    for operation in ("run", "status", "install", "stop", "uninstall"):
+        worker.add_parser(operation)
     sub.add_parser("whoami", help="show agent identity and default model and effort")
     q = sub.add_parser("queue", help="list eligible tasks and active leases")
     q.add_argument("--project")

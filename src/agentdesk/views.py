@@ -395,6 +395,8 @@ def human_tasks(request):
         sorted_tasks = query.order_by("priority", "-modified")
         # Each lane has its own limit so done tasks never hide pending work.
         result = [out_task(t) for k in Task.State.values for t in sorted_tasks.filter(state=k)[:200]]
+        from .remote import decorate
+        decorate(result)
         return JsonResponse({"tasks": result, "counts": stats})
     d = payload(request)
     project_id = slug(d, "project")
@@ -440,11 +442,13 @@ def review(request, pk):
     t = task_query(request.user).filter(pk=pk).first()
     if not t:
         return error(_("Task not found."), 404)
+    if t.remote:
+        return error(_("Stop the remote run first."), 409)
     d = payload(request)
     action = choose(d, "action", {"approve", "changes", "recover"})
     note = field(d, "note", 5000, action == "changes")
     now = timezone.now()
-    only_this = Task.objects.filter(pk=pk, state=t.state, attempt=t.attempt)
+    only_this = Task.objects.filter(pk=pk, remote__isnull=True, state=t.state, attempt=t.attempt)
     if action in {"approve", "changes"}:
         if t.state != Task.State.REVIEW:
             return error(_("This task is not awaiting review."), 409)
@@ -466,7 +470,7 @@ def review(request, pk):
 
 
 def eligible(a):
-    return task_query(a).filter(state=Task.State.QUEUED).filter(
+    return task_query(a).filter(state=Task.State.QUEUED, remote__isnull=True).filter(
         Q(target__isnull=True) | Q(target=a)
     ).exclude(prerequisites__state__in=[k for k in Task.State.values if k != Task.State.DONE])
 
@@ -553,7 +557,7 @@ def work_action(request, a, pk, action):
         fields = {"state": Task.State.REVIEW if action == "submit" else Task.State.BLOCKED,
                   "lease": None, "lease_until": None, "report": report, "evidence": link(d, "evidence", 600),
                   "local_path": field(d, "local_path", 500)}
-    if not query.update(modified=now, **fields):
+    if not query.filter(remote__isnull=True).update(modified=now, **fields):
         record("lease_denied", agent=a.pk, task=pk)
         return error(_("The lease is invalid, expired or belongs to another agent."), 409)
     t = task_query(a).filter(pk=pk).first()
@@ -566,10 +570,14 @@ def work_action(request, a, pk, action):
 @require_POST
 @json_api
 def upload(request, a, pk):
+    return store_upload(request, a, pk)
+
+
+def store_upload(request, a, pk, remote=None):
     if request.content_type != "application/octet-stream":
         raise InputError(_("Expected application/octet-stream."))
     raw = request.headers.get("X-AgentDesk-Lease")
-    if not active_claim(a, pk, raw).exists():
+    if not active_claim(a, pk, raw).filter(remote=remote).exists():
         return error(_("Invalid lease."), 409)
     raw_name = request.headers.get("X-Artifact-Name", "")
     name = unquote(raw_name).strip()
@@ -600,8 +608,17 @@ def upload(request, a, pk):
         # Lock the task row with a conditional update before counting or publishing
         # the blob and retain it only once its metadata commits.
         with transaction.atomic():
-            if not active_claim(a, pk, raw).update(modified=timezone.now()):
+            if not active_claim(a, pk, raw).filter(remote=remote).update(modified=timezone.now()):
                 return error(_("The task lease has expired."), 409)
+            if remote:
+                from .remote import Run, allowed
+                run = Run.objects.get(pk=remote)
+                if (run.stopping or not allowed(run) or not run.machine.enabled
+                        or run.machine.token_hash != digest(request.headers.get("Authorization", "")[7:])):
+                    return error(_("Access denied."), 403)
+                existing = Artifact.objects.filter(task_id=pk, attempt=F("task__attempt"), name=name).first()
+                if existing:
+                    return JsonResponse({"id": str(existing.pk), "size": existing.size})
             if Artifact.objects.filter(task_id=pk).count() >= 20:
                 return error(_("Each task can have at most 20 attachments."), 409)
             t = Task.objects.only("attempt", "project_id").get(pk=pk)

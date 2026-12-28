@@ -1,0 +1,32 @@
+PASS deep link redirects without a session
+PASS English by default
+PASS language persists
+PASS translated board
+PASS real browser creates project and opens protected deep link
+PASS browser creates scoped key once
+PASS installed CLI authenticates and returns profile settings
+PASS CLI starts the exact selected task
+PASS CLI extends lease
+PASS CLI streams an actual UTF-8 named attachment
+PASS CLI submits real work for review
+PASS authenticated browser downloads actual uploaded bytes
+PASS MCP JSON-RPC discovers 8 tools
+PASS MCP maps to independently authenticated profile
+PASS MCP claims an actual API task and reports a blocker
+PASS remaining agent picks an eligible untargeted task
+PASS browser no page overflow at mobile
+PASS browser no page overflow at tablet
+PASS browser no page overflow at narrow
+PASS list switch and local search work
+PASS English system logs
+PASS Turkish system logs
+PASS critical disk warning and no new logs on disposable server
+PASS log layout at 320
+PASS log layout at 390
+PASS log layout at 1440
+PASS no claims logged on critical disk
+PASS empty worker poll
+PASS creation does not dispatch
+PASS explicit Start dispatches the bound profile
+PASS fake Codex CLI to review with verified artifact bytes
+PASS no browser runtime errors

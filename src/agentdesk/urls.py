@@ -1,8 +1,13 @@
+from . import remote
 from django.views.i18n import JavaScriptCatalog, set_language
 from django.urls import path
 from . import views as v
 
 urlpatterns = [
+    path("api/v1/machines/", remote.machines),
+    path("api/v1/tasks/<int:pk>/run/", remote.control),
+    path("api/v1/worker/poll/", remote.worker, {"action": "poll"}),
+    path("api/v1/worker/<uuid:key>/<slug:action>/", remote.worker),
     path("logs/", v.logs),
     path("i18n/language/", set_language, name="set_language"),
     path("i18n/js/", JavaScriptCatalog.as_view(packages=["agentdesk"])),

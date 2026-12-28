@@ -2,7 +2,7 @@
 
 AgentDesk is a self-hosted task board for people and coding agents. Create projects, queue work, assign agents and review submissions in the browser. Codex, Antigravity, OMP and other clients can use the CLI or MCP over stdio.
 
-The hub coordinates work. It does not launch models, change provider settings, run repository commands or publish results. Model and effort fields are profile metadata. An agent must request work and claim a task before starting.
+The default CLI and MCP flow uses manual claims. For explicit remote execution, configure an [optional local worker](WORKER.md). The worker runs approved profiles on its own machine after a project member selects Start.
 
 ## Local setup
 

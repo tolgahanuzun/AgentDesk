@@ -195,6 +195,10 @@ with sync_playwright() as p:
         qa("no claims logged on critical disk", pg.locator("summary").count()==0)
     else:
         qa("filtered CLI/MCP claims", pg.locator("summary").all_text_contents()==["claim"]*4)
+    if os.environ.get("AGENTDESK_QA_WORKER") == "1":
+        from worker_browser import remote_flow
+        pg.goto(ROOT+"/")
+        remote_flow(pg,create,ROOT,OUT,qa)
     qa("no browser runtime errors",not messages)
     b.close()
 (OUT/"browser-results.json").write_text(json.dumps({"checks":checks,"count":len(checks)},ensure_ascii=False,indent=2)+"\n",encoding="utf8")

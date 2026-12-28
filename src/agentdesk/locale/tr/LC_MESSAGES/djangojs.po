@@ -402,3 +402,96 @@ msgstr "İşlem tamamlanamadı."
 
 msgid "Copy it now. You will not see it again."
 msgstr "Şimdi kopyala. Bir daha görüntülenmeyecek."
+
+msgid "Requested"
+msgstr "Bekliyor"
+
+msgid "Running"
+msgstr "Çalışıyor"
+
+msgid "Failed"
+msgstr "Başarısız"
+
+msgid "Cancelled"
+msgstr "İptal edildi"
+
+msgid "Finished"
+msgstr "Tamamlandı"
+
+msgid "Stop"
+msgstr "Durdur"
+
+msgid "Release lock"
+msgstr "Kilidi kaldır"
+
+msgid "Start"
+msgstr "Başlat"
+
+msgid "Stopping"
+msgstr "Durduruluyor"
+
+msgid "Remote workers"
+msgstr "Uzak çalışanlar"
+
+msgid "Add machine"
+msgstr "Makine ekle"
+
+msgid "Online"
+msgstr "Çevrimiçi"
+
+msgid "Offline"
+msgstr "Çevrimdışı"
+
+msgid "Available"
+msgstr "Kullanılabilir"
+
+msgid "Unavailable"
+msgstr "Kullanılamıyor"
+
+msgid "Last seen"
+msgstr "Son görülme"
+
+msgid "Never connected"
+msgstr "Henüz bağlanmadı"
+
+msgid "Profiles"
+msgstr "Profiller"
+
+msgid "Disable"
+msgstr "Devre dışı bırak"
+
+msgid "Enable"
+msgstr "Etkinleştir"
+
+msgid "New key"
+msgstr "Yeni anahtar"
+
+msgid "Machine key"
+msgstr "Makine anahtarı"
+
+msgid "Machine token"
+msgstr "Makine erişim anahtarı"
+
+msgid "Confirm the old process has stopped before releasing this lock."
+msgstr "Kilidi kaldırmadan önce eski sürecin durduğunu doğrulayın."
+
+msgid "One worker can run several profiles."
+msgstr "Bir makinede birden çok profil çalışabilir."
+
+msgid "Machine name"
+msgstr "Makine adı"
+
+msgid "Create machine"
+msgstr "Makine oluştur"
+
+msgid "Choose a profile to attach or detach."
+msgstr "Bağlamak veya ayırmak için bir profil seçin."
+
+msgid "Detach"
+msgstr "Ayır"
+
+msgid "Attach"
+msgstr "Bağla"
+
+msgid "Apply this machine change? Active runs may lose access."
+msgstr "Makine değişikliği uygulansın mı? Etkin çalıştırmaların erişimi kesilebilir."

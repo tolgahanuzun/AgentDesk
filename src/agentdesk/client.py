@@ -91,13 +91,15 @@ class Client:
         self.token = token
         self.opener = build_opener(_NoRedirect())
 
+    route = "/api/v1/agent/"
+
     def _request(self, method, path, data=None, *, stream=None, headers=None):
         request_headers = {"Authorization": "Bearer " + self.token, "Accept": "application/json"}
         if data is not None:
             stream = json.dumps(data).encode()
             request_headers["Content-Type"] = "application/json"
         request_headers.update(headers or {})
-        req = Request(self.base + "/api/v1/agent/" + path, data=stream, headers=request_headers, method=method)
+        req = Request(self.base + self.route + path, data=stream, headers=request_headers, method=method)
         try:
             with self.opener.open(req, timeout=45) as response:
                 return json.load(response)
