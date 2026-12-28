@@ -13,7 +13,18 @@ class Project(models.Model):
     created = models.DateTimeField(auto_now_add=True)
 
 
+class CredentialAccess(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+
+
 class Membership(models.Model):
+    class Role(models.TextChoices):
+        VIEWER = "viewer", _("Viewer")
+        REVIEWER = "reviewer", _("Reviewer")
+        OPERATOR = "operator", _("Operator")
+        ADMIN = "admin", _("Project Admin")
+
+    role = models.CharField(max_length=12, choices=Role, default=Role.VIEWER)
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="memberships")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     class Meta:
@@ -74,6 +85,8 @@ class Task(models.Model):
     lease = models.UUIDField(null=True, blank=True, editable=False)
     lease_until = models.DateTimeField(null=True, blank=True)
     attempt = models.PositiveIntegerField(default=0)
+    attempt_model = models.CharField(max_length=120, blank=True)
+    attempt_effort = models.CharField(max_length=12, blank=True)
     report = models.TextField(max_length=12000, blank=True)
     evidence = models.CharField(max_length=600, blank=True)
     local_path = models.CharField(max_length=500, blank=True)
@@ -130,3 +143,15 @@ class Run(models.Model):
         indexes = [models.Index(fields=["machine", "state", "created"])]
         constraints = [models.UniqueConstraint(fields=["task"], condition=models.Q(state__in=["requested","running"]),
                                                name="one_active_run")]
+
+class ReviewDecision(models.Model):
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="decisions")
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    attempt = models.PositiveIntegerField()
+    action = models.CharField(max_length=12)
+    note = models.TextField(max_length=5000, blank=True)
+    report = models.TextField(max_length=12000, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["task", "attempt"], name="decision_per_attempt")]

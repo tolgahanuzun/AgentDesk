@@ -495,3 +495,168 @@ msgstr "Bağla"
 
 msgid "Apply this machine change? Active runs may lose access."
 msgstr "Makine değişikliği uygulansın mı? Etkin çalıştırmaların erişimi kesilebilir."
+
+msgid "A reason is required."
+msgstr "Bir gerekçe gereklidir."
+
+msgid "Activate"
+msgstr "Etkinleştir"
+
+msgid "Active"
+msgstr "Etkin"
+
+msgid "Agents & Workers"
+msgstr "Ajanlar ve İşçiler"
+
+msgid "All"
+msgstr "Tümü"
+
+msgid "Allow credentials"
+msgstr "Kimlik bilgilerine izin ver"
+
+msgid "Allowed"
+msgstr "İzinli"
+
+msgid "Change password"
+msgstr "Parolayı değiştir"
+
+msgid "Change role"
+msgstr "Rolü değiştir"
+
+msgid "Clear filters"
+msgstr "Filtreleri temizle"
+
+msgid "Created on"
+msgstr "Oluşturulma tarihi"
+
+msgid "Deactivate"
+msgstr "Devre dışı bırak"
+
+msgid "Delivery"
+msgstr "Teslimat"
+
+msgid "Download"
+msgstr "İndir"
+
+msgid "Edit task"
+msgstr "Görevi düzenle"
+
+msgid "Inactive"
+msgstr "Pasif"
+
+msgid "Inspect deliveries, reports and review decisions."
+msgstr "Teslimatları, raporları ve inceleme kararlarını görüntüle."
+
+msgid "Last updated"
+msgstr "Son güncelleme"
+
+msgid "Latest"
+msgstr "En son"
+
+msgid "Machine and agent credentials"
+msgstr "Makine ve ajan kimlik bilgileri"
+
+msgid "Manage accounts and project roles."
+msgstr "Hesapları ve proje rollerini yönet."
+
+msgid "Manage project details, access and workers."
+msgstr "Proje bilgilerini, erişimi ve işçileri yönet."
+
+msgid "Members & Access"
+msgstr "Üyeler ve Erişim"
+
+msgid "Model"
+msgstr "Model"
+
+msgid "New password"
+msgstr "Yeni parola"
+
+msgid "No attachments"
+msgstr "Ek dosya yok"
+
+msgid "No report yet"
+msgstr "Henüz rapor yok"
+
+msgid "No review history yet"
+msgstr "Henüz inceleme geçmişi yok"
+
+msgid "No runs yet"
+msgstr "Henüz çalıştırma yok"
+
+msgid "Not allowed"
+msgstr "İzin yok"
+
+msgid "Open review workspace"
+msgstr "İnceleme alanını aç"
+
+msgid "Operator"
+msgstr "Operatör"
+
+msgid "Overview"
+msgstr "Genel bakış"
+
+msgid "Password changed."
+msgstr "Parola değiştirildi."
+
+msgid "Project Admin"
+msgstr "Proje Yöneticisi"
+
+msgid "Project settings"
+msgstr "Proje ayarları"
+
+msgid "Project settings saved."
+msgstr "Proje ayarları kaydedildi."
+
+msgid "Remove access?"
+msgstr "Erişim kaldırılsın mı?"
+
+msgid "Review decision"
+msgstr "İnceleme kararı"
+
+msgid "Review history"
+msgstr "İnceleme geçmişi"
+
+msgid "Review queue"
+msgstr "İnceleme kuyruğu"
+
+msgid "Review workspace"
+msgstr "İnceleme alanı"
+
+msgid "Reviewer"
+msgstr "İnceleyici"
+
+msgid "Revoke credentials"
+msgstr "Kimlik bilgisi iznini kaldır"
+
+msgid "Role"
+msgstr "Rol"
+
+msgid "Updated on"
+msgstr "Güncellenme tarihi"
+
+msgid "Viewer"
+msgstr "Görüntüleyici"
+
+msgid "Worker runs"
+msgstr "İşçi çalıştırmaları"
+
+msgid "Credential management also requires an Operator or Project Admin role."
+msgstr "Kimlik bilgilerini yönetmek için ayrıca Operatör veya Proje Yöneticisi rolü gerekir."
+
+msgid "Repository"
+msgstr "Depo"
+
+msgid "Read tasks and download files"
+msgstr "Görevleri okuma ve dosya indirme"
+
+msgid "Read, download and review submissions"
+msgstr "Okuma, indirme ve teslimleri inceleme"
+
+msgid "Review, edit and run tasks"
+msgstr "İnceleme, görev düzenleme ve çalıştırma"
+
+msgid "Operate tasks and manage project access"
+msgstr "Görevleri ve proje erişimini yönetme"
+
+msgid "Revoke all machine and agent keys for this user?"
+msgstr "Kullanıcının tüm makine ve ajan anahtarları iptal edilsin mi?"

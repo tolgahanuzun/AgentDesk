@@ -372,3 +372,12 @@ msgstr "Çalıştırma kullanılamıyor. Makineyi, profili ve proje izinlerini k
 
 msgid "Stop requested."
 msgstr "Durdurma istendi."
+
+msgid "Affected user"
+msgstr "İlgili kullanıcı"
+
+msgid "Assign another project admin first."
+msgstr "Önce başka bir proje yöneticisi atayın."
+
+msgid "The submission changed. Reload before reviewing."
+msgstr "Teslim değişti. İncelemeden önce sayfayı yenileyin."

@@ -80,7 +80,9 @@ class RunTests(Remote, TestCase):
         Machine.objects.update(enabled=True)
         Membership.objects.filter(project=self.a,user=self.alice).delete()
         self.assertEqual(status(),403)
-        call(self.client,"machines/",{"id":self.machine.pk,"action":"revoke"})
+        self.assertEqual(call(self.client,"machines/",{"id":self.machine.pk,"action":"revoke"}).status_code,403)
+        Membership.objects.create(project=self.a,user=self.alice,role="operator")
+        self.assertEqual(call(self.client,"machines/",{"id":self.machine.pk,"action":"revoke"}).status_code,200)
         self.assertEqual(status(),401)
 
     def test_expiry_requires_explicit_release(self):

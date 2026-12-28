@@ -13,7 +13,7 @@ from django.utils.translation import gettext as _
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods, require_POST
 
-from . import views as v
+from . import policy, views as v
 from .journal import record
 from .models import Agent, Machine, Run, Task
 from .security import digest, error, human, permitted_projects
@@ -27,18 +27,19 @@ def enabled(machine):
     return machine.enabled and machine.token_hash and machine.owner.is_active
 
 
-def decorate(tasks):
+def decorate(tasks, user=None):
     targets = Agent.objects.filter(pk__in={t["target"] for t in tasks}, enabled=True,
                                    worker__enabled=True, worker__token_hash__isnull=False)
     agents = {a.pk: a for a in targets.select_related("worker")}
     latest = Run.objects.filter(task_id=OuterRef("task_id")).order_by("-created").values("pk")[:1]
-    runs = {r.task_id: r for r in Run.objects.filter(task_id__in=[t["id"] for t in tasks],
+    runs = {r.task_id: r for r in Run.objects.select_related("machine").filter(task_id__in=[t["id"] for t in tasks],
                                                      pk=Subquery(latest))}
     for t in tasks:
         agent = agents.get(t["target"])
         r = runs.get(t["id"])
         if r:
-            t["run"] = {"id": str(r.pk), "state": r.state, "stopping": r.stopping}
+            t["run"] = {"id": str(r.pk), "state": r.state, "stopping": r.stopping,
+                        "can_release": bool(user and (user.is_superuser or user.pk == r.machine.owner_id))}
         t["startable"] = bool(agent and t["state"] == "queued" and not t["blocked_on"]
                               and agent.worker.capabilities.get(agent.pk, {}).get(t["project"]))
 
@@ -47,6 +48,8 @@ def decorate(tasks):
 @require_http_methods(["GET", "POST"])
 @v.json_api
 def machines(request):
+    if not policy.credentials(request.user):
+        return error(_("Access denied."), 403)
     owned = Machine.objects.filter(owner=request.user)
     if request.method == "GET":
         now = timezone.now()
@@ -117,7 +120,7 @@ def control(request, pk):
     d = v.payload(request)
     mode = v.choose(d, "action", {"start", "stop", "release"})
     # SQLite uses a deferred read transaction until the first write.
-    if not Task.objects.filter(pk=pk, project__in=permitted_projects(request.user)).update(modified=F("modified")):
+    if not Task.objects.filter(pk=pk, project__in=policy.projects(request.user, policy.Role.OPERATOR)).update(modified=F("modified")):
         return error(_("Access denied."), 403)
     task = Task.objects.get(pk=pk)
     if mode != "start":
@@ -157,7 +160,7 @@ def allowed(run):
     return (a.enabled and a.worker_id == run.machine_id and a.owner_id == run.machine.owner_id
             and run.requester.is_active and run.task.target_id == a.pk
             and permitted_projects(a).filter(pk=run.task.project_id).exists()
-            and permitted_projects(run.requester).filter(pk=run.task.project_id).exists())
+            and policy.can(run.requester, run.task.project_id, policy.Role.OPERATOR))
 
 
 def poll(machine, data):
@@ -223,6 +226,8 @@ def worker(request, action, key=None):
             if (run.state != "requested" or task.state != "queued" or active.count() >= m.concurrency
                     or active.filter(snapshot__workspace=run.snapshot["workspace"]).exists()):
                 return conflict()
+            task.attempt_model, task.attempt_effort = run.snapshot["model"], run.snapshot["effort"]
+            task.report = task.evidence = task.local_path = ""
             task.state, task.agent, task.lease = "running", run.agent, uuid.uuid4()
             task.lease_until, task.attempt = until, task.attempt + 1
             task.save()
