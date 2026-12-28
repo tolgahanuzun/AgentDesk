@@ -89,6 +89,40 @@ function hero(label, title, subtitle, action) {
 }
 function empty(title, description) {return '<div class="empty"><strong>'+e(title)+'</strong><p>'+e(description)+'</p></div>';}
 
+function runActions(t) {
+  const r=t.run;
+  if (!r && !t.startable) return "";
+  const states={requested:gettext("Requested"),running:gettext("Running"),blocked:gettext("Blocked"),
+    failed:gettext("Failed"),cancelled:gettext("Cancelled"),finished:gettext("Finished")};
+  let actions="";
+  if (r && ["requested","running"].includes(r.state)) {
+    if (!r.stopping) actions+=btn(gettext("Stop"),"stop:"+t.id,"danger");
+    if (t.lease_expired) actions+=btn(gettext("Release lock"),"release:"+t.id);
+  } else if (t.startable) actions=btn(gettext("Start"),"start:"+t.id,"primary");
+  return '<div class="run-actions"><span>'+e(r?(r.stopping?gettext("Stopping"):states[r.state]):t.target)+'</span>'+actions+'</div>';
+}
+
+function machinePanel(machines) {
+  return '<div class="board-head"><h2>'+gettext("Remote workers")+'</h2>'+btn(gettext("Add machine"),"machine-create")+'</div>'
+    +'<div class="agent-grid">'+machines.map(m=>{
+      const status=!m.enabled?gettext("Disabled"):!m.keyed?gettext("Revoked"):m.online?gettext("Online"):gettext("Offline");
+      const profiles=m.profiles.map(p=>'<span class="badge">'+e(p.account)+' · '+(p.available?gettext("Available"):gettext("Unavailable"))+'</span>').join("");
+      return '<article class="agent-card"><div class="agent-heading"><h3>'+e(m.name)+'</h3><span class="badge '+(m.online?"green":"expired")+'">'+status+'</span></div>'
+        +'<p class="quiet">'+e([m.platform,m.version,m.seen?gettext("Last seen")+" "+fmt(m.seen):gettext("Never connected")].filter(Boolean).join(" · "))+'</p>'
+        +'<div class="agent-projects">'+profiles+'</div><div class="card-actions">'
+        +btn(gettext("Profiles"),"profiles:"+m.id)+btn(m.enabled?gettext("Disable"):gettext("Enable"),"machine:"+m.id+":"+(m.enabled?"disable":"enable"))
+        +btn(gettext("New key"),"machine:"+m.id+":rotate")+(m.keyed?btn(gettext("Revoke"),"machine:"+m.id+":revoke","danger"):"")+'</div></article>';
+    }).join("")+'</div>';
+}
+
+async function changeMachine(data) {
+  const result=await api("machines/",data);
+  if (!result.token) {closeModal();return refresh();}
+  setModal(gettext("Machine key"),gettext("Copy it now. You will not see it again."),
+    '<label>'+gettext("Machine token")+'<input id="one-time-key" readonly autocomplete="off" value="'+e(result.token)+'"></label>'
+    +'<div class="form-actions">'+btn(gettext("Back to agents"),"refresh-close")+btn(gettext("Copy"),"copy","primary")+'</div>');
+}
+
 function card(t) {
   const project = active ? (t.agent_name || t.target || gettext("Unassigned")) : projectLabel(t.project);
   return '<button type="button" class="task" data-action="detail:'+t.id+'"><span class="task-top"><strong>#'+t.id+'</strong><span class="badge priority-'+t.priority+'">'+priorities[t.priority]+'</span></span><h3>'+e(t.title)+'</h3><span class="task-meta"><span title="'+e(project)+'">'+e(project)+'</span><span>'+(t.lease_expired?gettext("Expired"):t.blocked_on.length?gettext("Waiting on dependencies"):t.attempt ? gettext("Attempt")+" "+t.attempt:"")+'</span></span></button>';
@@ -97,13 +131,13 @@ function drawTasks() {
   const list = taskData.tasks.filter(t=>!query || [t.title, t.id, projectLabel(t.project), t.agent_name].some(v=>String(v ?? "").toLocaleLowerCase(locale).includes(query)));
   if (view === "list") {
     $("task-results").innerHTML = list.length ? '<div class="table-wrap"><table class="task-table"><thead><tr><th>'+gettext("Task")+'</th><th>'+gettext("Project")+'</th><th>'+gettext("Status")+'</th><th>'+gettext("Priority")+'</th><th>'+gettext("Agent")+'</th></tr></thead><tbody>'
-      +list.map(t=>'<tr><td><button class="task-row-title" type="button" data-action="detail:'+t.id+'">#'+t.id+' · '+e(t.title)+'</button></td><td>'+e(projectLabel(t.project))+'</td><td>'+labels[t.state]+'</td><td><span class="badge priority-'+t.priority+'">'+priorities[t.priority]+'</span></td><td>'+e(t.agent_name||t.target||"—")+'</td></tr>').join("")+'</tbody></table></div>' : empty(gettext("No tasks found"),gettext("Try another search or project."));
+      +list.map(t=>'<tr><td><button class="task-row-title" type="button" data-action="detail:'+t.id+'">#'+t.id+' · '+e(t.title)+'</button></td><td>'+e(projectLabel(t.project))+'</td><td>'+labels[t.state]+'</td><td><span class="badge priority-'+t.priority+'">'+priorities[t.priority]+'</span></td><td>'+e(t.agent_name||t.target||"—")+runActions(t)+'</td></tr>').join("")+'</tbody></table></div>' : empty(gettext("No tasks found"),gettext("Try another search or project."));
   } else {
     $("task-results").innerHTML = '<div class="board">'+work.filter(k=>k !== "blocked" || taskData.counts[k]).map(k=>{
       const lane = list.filter(t=>t.state===k);
       const count = query ? lane.length : taskData.counts[k];
       return '<section class="lane tone-'+k+(k==="blocked"?" lane-blocked":"")+'"><h3 class="lane-header"><span class="little-dot"></span>'+labels[k]+'<span class="count">'+count+'</span></h3><div class="lane-tasks">'
-        +(lane.length ? lane.map(card).join("") : '<p class="lane-empty">'+gettext("No tasks")+'</p>')+'</div></section>';
+        +(lane.length ? lane.map(t=>'<div>'+card(t)+runActions(t)+'</div>').join("") : '<p class="lane-empty">'+gettext("No tasks")+'</p>')+'</div></section>';
     }).join("")+'</div>';
   }
 }
@@ -125,9 +159,10 @@ function drawBoard() {
   }
 }
 
-function drawAgents() {
+function drawAgents(machines) {
   $("breadcrumbs").innerHTML = gettext("Workspace")+" <span>/</span> <b>"+gettext("Agents")+"</b>";
   $("main").innerHTML = hero(gettext("ACCESS · AGENT PROFILES"),gettext("Agents"),gettext("Each tool and model profile has its own identity, keys and project permissions."),btn(gettext("New agent"),"new-agent","primary","add"))
+    +machinePanel(machines)
     +'<div class="board-head"><h2>'+gettext("Registered agents")+' · '+app.agents.length+'</h2></div>'
     +(app.agents.length ? '<div class="agent-grid">'+app.agents.map(a=>{
       const tool = app.tools.find(([id])=>id===a.tool)?.[1] ?? a.tool;
@@ -151,7 +186,7 @@ async function refresh() {
   app = await api("state/");
   drawNav();
   if (pageSection==="logs") return;
-  if (pageSection==="agents") return drawAgents();
+  if (pageSection==="agents") return drawAgents((await api("machines/")).machines);
   if (pageSection==="members") {membersData=(await api("members/")).members;return drawMembers();}
   taskData = await api("tasks/"+(active?"?project="+encodeURIComponent(active):""));
   drawBoard();
@@ -279,6 +314,25 @@ document.addEventListener("click",async ev=>{
   if (!el) return;
   const [cmd,key,extra]=el.dataset.action.split(":");
   try {
+    if (["start","stop","release"].includes(cmd)) {
+      if (cmd==="release" && !confirm(gettext("Confirm the old process has stopped before releasing this lock."))) return;
+      const task=taskData.tasks.find(t=>String(t.id)===key);
+      await api("tasks/"+key+"/run/",{action:cmd,run:task.run?.id});
+      await refresh();
+    }
+    if (cmd==="machine-create") {
+      setModal(gettext("Add machine"),gettext("One worker can run several profiles."),
+        '<form id="machine-form" class="form-grid"><label>'+gettext("Machine name")+'<input required name="name" maxlength="80"></label>'+formErr+'<button class="button primary">'+gettext("Create machine")+'</button></form>');
+      wireForm("machine-form",d=>changeMachine({...d,action:"create"}));
+    }
+    if (cmd==="profiles") {
+      const m=(await api("machines/")).machines.find(m=>String(m.id)===key);
+      setModal(m.name,gettext("Choose a profile to attach or detach."),app.agents.filter(a=>a.owner===app.user.name).map(a=>
+        '<div class="key-row">'+e(a.account)+btn(m.profiles.some(p=>p.account===a.account)?gettext("Detach"):gettext("Attach"),"bind:"+key+":"+a.account)+'</div>').join(""));
+    }
+    if (cmd==="bind") await changeMachine({id:Number(key),action:"bind",account:extra});
+    if (cmd==="machine" && confirm(gettext("Apply this machine change? Active runs may lose access.")))
+      await changeMachine({id:Number(key),action:extra});
     if (cmd==="new-project") projectForm();
     if (cmd==="new-task") await taskForm();
     if (cmd==="new-agent") await agentForm();

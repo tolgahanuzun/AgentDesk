@@ -75,3 +75,5 @@ dialog{border:1px solid #dfdff0;border-radius:17px;width:min(620px,calc(100vw - 
 .log-list details div{padding:10px;background:#f6f7fc;border-radius:9px;margin-top:8px;min-width:172px}
 .log-WARN{color:#985209}.log-ERROR{color:#ba2647}.log-INFO{color:#27705c}
 @media(max-width:720px){.log-list thead{display:none}.log-list tr{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line);padding:10px}.log-list td{padding:4px;border:0}.log-list td:nth-child(4){grid-column:1/-1;grid-row:3}.log-list td[data-label]::before{content:attr(data-label) " · "}}
+.run-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;background:#eeecff;border-radius:10px;padding:6px 9px;margin-top:3px;color:var(--violet-dark);font-size:.76rem;font-weight:650;overflow-wrap:anywhere}
+.run-actions .button{padding:4px 10px;min-height:30px;font-size:.78rem}

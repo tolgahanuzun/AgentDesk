@@ -14,7 +14,8 @@ from itertools import islice
 from django.conf import settings
 
 AUDIT = ("login", "login_failed", "token_create", "token_revoke", "cleanup")
-ACTIONS = AUDIT + ("claim", "lease", "lease_denied", "lease_expired", "heartbeat",
+ACTIONS = AUDIT + ("run_started", "run_finished", "run_blocked", "run_failed", "run_cancelled",
+                   "claim", "lease", "lease_denied", "lease_expired", "heartbeat",
                    "submit", "block", "upload", "server_error")
 NAME = re.compile(r"([acof])-(\d{19})\.jsonl", re.ASCII)
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -73,7 +74,7 @@ def stream(fd, name, write=False):
 
 def identifier(value):
     value = str(value or "")
-    return value if re.fullmatch(r"[\w.-]{0,48}", value, re.ASCII) and "ad_" not in value else "***"
+    return value if re.fullmatch(r"[\w.-]{0,48}", value, re.ASCII) and "ad_" not in value and "aw_" not in value else "***"
 
 
 def disk_space(fd):
@@ -170,7 +171,7 @@ def maintain(action="cleanup", *, user=None, agent=None, project=None, task=None
         if prefix == "f" and latest and not remove and increment_failures(fd, latest, now):
             return result
         level = ("ERROR" if action == "server_error" else
-                 "WARN" if action in ("login_failed", "lease_denied", "lease_expired", "block") else "INFO")
+                 "WARN" if action in ("login_failed", "lease_denied", "lease_expired", "block", "run_failed", "run_blocked") else "INFO")
         row = dict(time=datetime.fromtimestamp(now / 1e9, timezone.utc).isoformat(timespec="microseconds"),
                    action=action, level=level, source="audit" if kind == "a" else "operation",
                    user=identifier(user), agent=identifier(agent), project=identifier(project),

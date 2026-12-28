@@ -30,6 +30,7 @@ class Agent(models.Model):
     account = models.SlugField(primary_key=True, max_length=48)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="agent_profiles")
     name = models.CharField(max_length=80)
+    worker = models.ForeignKey("Machine", null=True, blank=True, on_delete=models.SET_NULL)
     machine = models.CharField(blank=True, max_length=100)
     tool = models.CharField(max_length=20, choices=Tool)
     model = models.CharField(blank=True, max_length=120)
@@ -69,6 +70,7 @@ class Task(models.Model):
     state = models.CharField(max_length=12, choices=State, default=State.QUEUED)
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="authored_tasks")
     agent = models.ForeignKey(Agent, on_delete=models.PROTECT, null=True, blank=True, related_name="claims")
+    remote = models.UUIDField(null=True, editable=False)
     lease = models.UUIDField(null=True, blank=True, editable=False)
     lease_until = models.DateTimeField(null=True, blank=True)
     attempt = models.PositiveIntegerField(default=0)
@@ -97,3 +99,34 @@ class LoginLimit(models.Model):
     key = models.CharField(max_length=64, primary_key=True)
     window_start = models.DateTimeField()
     count = models.PositiveIntegerField(default=0)
+
+
+class Machine(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    name = models.CharField(max_length=80)
+    enabled = models.BooleanField(default=True)
+    token_hash = models.CharField(max_length=64, null=True, unique=True, editable=False)
+    platform = models.CharField(max_length=24, blank=True)
+    version = models.CharField(max_length=32, blank=True)
+    seen = models.DateTimeField(null=True)
+    interval = models.PositiveIntegerField(default=60)
+    concurrency = models.PositiveSmallIntegerField(default=1)
+    capabilities = models.JSONField(default=dict)
+
+
+class Run(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    task = models.ForeignKey(Task, on_delete=models.PROTECT, related_name="runs")
+    machine = models.ForeignKey(Machine, on_delete=models.PROTECT)
+    requester = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    agent = models.ForeignKey(Agent, on_delete=models.PROTECT)
+    snapshot = models.JSONField()
+    state = models.CharField(max_length=12, default="requested")
+    stopping = models.BooleanField(default=False)
+    created = models.DateTimeField(auto_now_add=True)
+    ended = models.DateTimeField(null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["machine", "state", "created"])]
+        constraints = [models.UniqueConstraint(fields=["task"], condition=models.Q(state__in=["requested","running"]),
+                                               name="one_active_run")]

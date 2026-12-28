@@ -363,3 +363,12 @@ msgstr "Log deposuna erişilemiyor"
 
 msgid "Invalid request."
 msgstr "Geçersiz istek."
+
+msgid "Stop the remote run first."
+msgstr "Önce uzak çalıştırmayı durdurun."
+
+msgid "Run unavailable. Check the machine, profile and project permissions."
+msgstr "Çalıştırma kullanılamıyor. Makineyi, profili ve proje izinlerini kontrol edin."
+
+msgid "Stop requested."
+msgstr "Durdurma istendi."
